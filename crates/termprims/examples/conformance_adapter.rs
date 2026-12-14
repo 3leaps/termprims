@@ -12,12 +12,16 @@ use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 
 use termprims::{
-    assess_paste, prepare_paste, project_plain_text, sanitize_buffer, ByteRange, C1Mode,
-    CharPolicy, ControlStringKind, DiagnosticCode, Error, Event, InitialKnowledge, InvalidUtf8Mode,
-    Limits, ModeChangeSource, ModeId, ModeObservation, ModeState, ObservedPasteMode, OscTerminator,
-    ParamSlot, PasteAssessment, PasteConfirmation, PasteDecision, PasteFraming, PastePolicy,
-    PasteReason, PasteRefusalCode, PreparePasteResult, ProjectionResult, QueryKind, SanitizePolicy,
-    StreamObserver, StringTerminator, TriState, UnknownModeMultiline,
+    assess_paste, filter_live_handoff, prepare_paste, project_plain_text, sanitize_buffer,
+    ByteRange, C1Mode, CharPolicy, Continuity, ControlStringKind, DetachedError, DetachedLimits,
+    DiagnosticCode, Dimensions, Error, Event, HandoffResult, InboundEvent, InboundSplitter,
+    InitialKnowledge, InvalidUtf8Mode, KeyboardState, KittyStack, Limits, ModeChangeSource, ModeId,
+    ModeObservation, ModeState, ModifyOtherKeysValue, ObservedPasteMode, OscTerminator, ParamSlot,
+    PasteAssessment, PasteConfirmation, PasteDecision, PasteFraming, PastePolicy, PasteReason,
+    PasteRefusalCode, PreparePasteResult, ProjectionResult, QueryKind, RepaintReason,
+    ReplayDiscardedRange, ReplayPolicy, SanitizePolicy, SessionRing, SnapshotResult,
+    StreamObserver, StringTerminator, TitleCoalescer, TitleDelivery, TitleUpdate, TriState,
+    UnknownModeMultiline,
 };
 
 // ---------------------------------------------------------------------------
@@ -761,7 +765,15 @@ fn parse_confirmation(j: &Json) -> Result<Option<PasteConfirmation>, String> {
 fn invoke(envelope: &Json) -> Result<String, String> {
     let run_id = envelope.get("run_id")?.as_str()?;
     let req = envelope.get("request")?;
+    let rev = req.get("contract_revision")?.as_str()?;
+    match rev {
+        "v1-draft-07" => invoke_v1(run_id, req),
+        "v2-draft-05" => invoke_v2(run_id, req),
+        other => Err(format!("unsupported contract_revision '{other}'")),
+    }
+}
 
+fn invoke_v1(run_id: &str, req: &Json) -> Result<String, String> {
     let initial_offset_str = req.get("initial_offset")?.as_str()?;
     let initial_offset = match initial_offset_str.parse::<u64>() {
         Ok(v) => v,
@@ -951,6 +963,527 @@ fn invoke(envelope: &Json) -> Result<String, String> {
                 }
             }
             other => return Err(format!("unknown op '{other}'")),
+        }
+    }
+
+    Ok(format!(
+        "{{\"run_id\":{},\"observations\":[{}]}}",
+        escape_json_str(run_id),
+        observations.join(",")
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// V2 (Slice 2 detached-session) formatting & execution
+// ---------------------------------------------------------------------------
+
+fn fmt_opt_u64_str(v: Option<u64>) -> String {
+    match v {
+        Some(n) => format!("\"{n}\""),
+        None => "null".into(),
+    }
+}
+
+fn fmt_detached_error(err: &DetachedError) -> String {
+    match err {
+        DetachedError::OffsetOverflow {
+            current_offset,
+            attempted_bytes,
+            max_offset,
+        } => format!(
+            "{{\"error\":{{\"code\":\"offset_overflow\",\"current_offset\":\"{current_offset}\",\"attempted_bytes\":{attempted_bytes},\"max_offset\":\"{max_offset}\"}}}}"
+        ),
+        other => format!("{{\"error\":{{\"code\":\"{}\"}}}}", other.code()),
+    }
+}
+
+fn fmt_title(t: &TitleUpdate) -> String {
+    format!(
+        "{{\"text_bytes\":\"{}\",\"truncated\":{},\"source_offset\":\"{}\"}}",
+        encode_hex(&t.text_bytes),
+        t.truncated,
+        t.source_offset
+    )
+}
+
+fn fmt_kitty_stack(s: &KittyStack) -> String {
+    match s {
+        KittyStack::Unknown { source_offset } => format!(
+            "{{\"status\":\"unknown\",\"source_offset\":{}}}",
+            fmt_opt_u64_str(*source_offset)
+        ),
+        KittyStack::Known {
+            entries,
+            overflowed,
+            source_offset,
+        } => {
+            let es: Vec<String> = entries.iter().map(|v| v.to_string()).collect();
+            format!(
+                "{{\"status\":\"known\",\"entries\":[{}],\"overflowed\":{},\"source_offset\":{}}}",
+                es.join(","),
+                overflowed,
+                fmt_opt_u64_str(*source_offset)
+            )
+        }
+    }
+}
+
+fn fmt_keyboard(kb: &KeyboardState) -> String {
+    let mok_val = match kb.modify_other_keys.value {
+        ModifyOtherKeysValue::Unknown => "{\"status\":\"unknown\"}".into(),
+        ModifyOtherKeysValue::Known(level) => {
+            format!("{{\"status\":\"known\",\"level\":{level}}}")
+        }
+    };
+    format!(
+        "{{\"main_stack\":{},\"alt_stack\":{},\"modify_other_keys\":{{\"value\":{mok_val},\"source_offset\":{}}}}}",
+        fmt_kitty_stack(&kb.main_stack),
+        fmt_kitty_stack(&kb.alt_stack),
+        fmt_opt_u64_str(kb.modify_other_keys.source_offset)
+    )
+}
+
+fn fmt_continuity(c: Continuity) -> &'static str {
+    match c {
+        Continuity::Complete => "complete",
+        Continuity::Gap => "gap",
+        Continuity::ResyncRequired => "resync_required",
+        Continuity::StaleGeneration => "stale_generation",
+    }
+}
+
+fn fmt_repaint_reason(r: RepaintReason) -> &'static str {
+    match r {
+        RepaintReason::StaleGeneration => "stale_generation",
+        RepaintReason::NoProvenBoundary => "no_proven_boundary",
+        RepaintReason::SizeMismatch => "size_mismatch",
+        RepaintReason::HistoryGap => "history_gap",
+        RepaintReason::AlternateScreen => "alternate_screen",
+        RepaintReason::UnsupportedStateChange => "unsupported_state_change",
+    }
+}
+
+fn fmt_replay_discard(d: &ReplayDiscardedRange) -> String {
+    format!(
+        "{{\"start\":\"{}\",\"end\":\"{}\",\"reason\":\"{}\"}}",
+        d.start,
+        d.end,
+        d.reason.as_str()
+    )
+}
+
+fn fmt_snapshot(s: &SnapshotResult) -> String {
+    let sel = match s.selected_interval {
+        Some(r) => fmt_range(r),
+        None => "null".into(),
+    };
+    let lost = match s.lost_interval {
+        Some(r) => fmt_range(r),
+        None => "null".into(),
+    };
+    let modes_start = match s.modes_at_start {
+        Some(m) => fmt_modes(m),
+        None => "null".into(),
+    };
+    let kb_start = match &s.keyboard_at_start {
+        Some(kb) => fmt_keyboard(kb),
+        None => "null".into(),
+    };
+    let repaints: Vec<String> = s
+        .repaint_reasons
+        .iter()
+        .map(|r| format!("\"{}\"", fmt_repaint_reason(*r)))
+        .collect();
+    let discards: Vec<String> = s.discarded_ranges.iter().map(fmt_replay_discard).collect();
+    let counts: Vec<String> = s
+        .reason_counts
+        .iter()
+        .filter(|(_, &v)| v > 0)
+        .map(|(k, v)| format!("\"{}\":{v}", k.as_str()))
+        .collect();
+    format!(
+        "{{\"generation\":\"{}\",\"earliest_retained\":\"{}\",\"attach_offset\":\"{}\",\"continuity\":\"{}\",\"selected_interval\":{sel},\"lost_interval\":{lost},\"modes_at_start\":{modes_start},\"modes_at_end\":{},\"keyboard_at_start\":{kb_start},\"keyboard_at_end\":{},\"replay_bytes\":\"{}\",\"reconciliation_bytes\":\"{}\",\"next_cursor\":\"{}\",\"pending_suffix_start\":{},\"repaint_required\":{},\"repaint_reasons\":[{}],\"discarded_ranges\":[{}],\"reason_counts\":{{{}}}}}",
+        s.generation,
+        s.earliest_retained,
+        s.attach_offset,
+        fmt_continuity(s.continuity),
+        fmt_modes(s.modes_at_end),
+        fmt_keyboard(&s.keyboard_at_end),
+        encode_hex(&s.replay_bytes),
+        encode_hex(&s.reconciliation_bytes),
+        s.next_cursor,
+        fmt_opt_u64_str(s.pending_suffix_start),
+        s.repaint_required,
+        repaints.join(","),
+        discards.join(","),
+        counts.join(",")
+    )
+}
+
+fn fmt_handoff(h: &HandoffResult) -> String {
+    let repaints: Vec<String> = h
+        .repaint_reasons
+        .iter()
+        .map(|r| format!("\"{}\"", fmt_repaint_reason(*r)))
+        .collect();
+    let disc = match &h.discarded_range {
+        Some(d) => fmt_replay_discard(d),
+        None => "null".into(),
+    };
+    format!(
+        "{{\"emit_bytes\":\"{}\",\"reconciliation_bytes\":\"{}\",\"repaint_required\":{},\"repaint_reasons\":[{}],\"discarded_range\":{disc},\"suppressed\":{}}}",
+        encode_hex(&h.emit_bytes),
+        encode_hex(&h.reconciliation_bytes),
+        h.repaint_required,
+        repaints.join(","),
+        h.suppressed
+    )
+}
+
+fn fmt_title_delivery(d: &TitleDelivery) -> String {
+    let del = match &d.delivered {
+        Some(t) => fmt_title(t),
+        None => "null".into(),
+    };
+    let due = match d.next_due_ms {
+        Some(ms) => ms.to_string(),
+        None => "null".into(),
+    };
+    format!("{{\"delivered\":{del},\"next_due_ms\":{due}}}")
+}
+
+fn fmt_inbound_event(ev: &InboundEvent) -> String {
+    match ev {
+        InboundEvent::Keystrokes { range, bytes } => format!(
+            "{{\"type\":\"keystrokes\",\"range\":{},\"bytes_hex\":\"{}\"}}",
+            fmt_range(*range),
+            encode_hex(bytes)
+        ),
+        InboundEvent::BracketedPaste {
+            range,
+            payload,
+            had_nested_start,
+        } => format!(
+            "{{\"type\":\"bracketed_paste\",\"range\":{},\"payload_hex\":\"{}\",\"had_nested_start\":{had_nested_start}}}",
+            fmt_range(*range),
+            encode_hex(payload)
+        ),
+        InboundEvent::PasteOverflow { range } => format!(
+            "{{\"type\":\"paste_overflow\",\"range\":{}}}",
+            fmt_range(*range)
+        ),
+        InboundEvent::UnmatchedPasteEnd { range } => format!(
+            "{{\"type\":\"unmatched_paste_end\",\"range\":{}}}",
+            fmt_range(*range)
+        ),
+        InboundEvent::IncompletePaste { range, overflowed } => format!(
+            "{{\"type\":\"incomplete_paste\",\"range\":{},\"overflowed\":{overflowed}}}",
+            fmt_range(*range)
+        ),
+    }
+}
+
+fn single_error_resp(run_id: &str, err: &DetachedError) -> String {
+    format!(
+        "{{\"run_id\":{},\"observations\":[{}]}}",
+        escape_json_str(run_id),
+        fmt_detached_error(err)
+    )
+}
+
+fn parse_u64_offset(j: &Json) -> Result<u64, DetachedError> {
+    j.as_str()
+        .map_err(|_| DetachedError::InvalidOrigin)?
+        .parse::<u64>()
+        .map_err(|_| DetachedError::InvalidOrigin)
+}
+
+fn invoke_v2(run_id: &str, req: &Json) -> Result<String, String> {
+    let initial_offset = match parse_u64_offset(req.get("initial_offset")?) {
+        Ok(v) => v,
+        Err(e) => return Ok(single_error_resp(run_id, &e)),
+    };
+    let inbound_initial_offset = match parse_u64_offset(req.get("inbound_initial_offset")?) {
+        Ok(v) => v,
+        Err(e) => return Ok(single_error_resp(run_id, &e)),
+    };
+    let generation = match parse_u64_offset(req.get("generation")?) {
+        Ok(v) => v,
+        Err(e) => return Ok(single_error_resp(run_id, &e)),
+    };
+
+    let lim = req.get("limits")?;
+    let limits = Limits {
+        max_csi_params: lim.get("max_csi_params")?.as_u64()? as usize,
+        max_csi_subparams: lim.get("max_csi_subparams")?.as_u64()? as usize,
+        max_intermediates: lim.get("max_intermediates")?.as_u64()? as usize,
+        max_control_string_bytes: lim.get("max_control_string_bytes")?.as_u64()? as usize,
+        max_paste_bytes: lim.get("max_paste_bytes")?.as_u64()? as usize,
+        max_buffer_bytes: lim.get("max_buffer_bytes")?.as_u64()? as usize,
+    };
+
+    let dlim = req.get("detached_limits")?;
+    let detached_limits = DetachedLimits {
+        ring_capacity_bytes: dlim.get("ring_capacity_bytes")?.as_u64()? as usize,
+        max_checkpoints: dlim.get("max_checkpoints")?.as_u64()? as usize,
+        max_resizes: dlim.get("max_resizes")?.as_u64()? as usize,
+        max_viewers: dlim.get("max_viewers")?.as_u64()? as usize,
+        max_title_bytes: dlim.get("max_title_bytes")?.as_u64()? as usize,
+        max_keyboard_stack_depth: dlim.get("max_keyboard_stack_depth")?.as_u64()? as usize,
+        max_inbound_paste_bytes: dlim.get("max_inbound_paste_bytes")?.as_u64()? as usize,
+    };
+
+    let knowledge = match req.get("initial_knowledge")?.as_str()? {
+        "FreshTerminal" => InitialKnowledge::FreshTerminal,
+        "LateAttach" => InitialKnowledge::LateAttach,
+        other => return Err(format!("invalid initial_knowledge '{other}'")),
+    };
+    let c1_mode = match req.get("c1_mode")?.as_str()? {
+        "utf8_only" => C1Mode::Utf8Only,
+        "raw_8bit_c1" => C1Mode::Raw8BitC1,
+        other => return Err(format!("invalid c1_mode '{other}'")),
+    };
+
+    let initial_dimensions = match req.get("initial_dimensions")? {
+        Json::Null => None,
+        obj => {
+            let cols = obj.get("cols")?.as_u64()? as u16;
+            let rows = obj.get("rows")?.as_u64()? as u16;
+            match Dimensions::new(cols, rows) {
+                Ok(d) => Some(d),
+                Err(e) => return Ok(single_error_resp(run_id, &e)),
+            }
+        }
+    };
+
+    let mut session = match SessionRing::new(
+        generation,
+        initial_offset,
+        c1_mode,
+        knowledge,
+        initial_dimensions,
+        limits,
+        detached_limits,
+    ) {
+        Ok(s) => s,
+        Err(e) => return Ok(single_error_resp(run_id, &e)),
+    };
+
+    let mut coalescer =
+        match TitleCoalescer::new(detached_limits.max_viewers, detached_limits.max_title_bytes) {
+            Ok(c) => c,
+            Err(e) => return Ok(single_error_resp(run_id, &e)),
+        };
+
+    let mut inbound = match InboundSplitter::with_origin(
+        inbound_initial_offset,
+        detached_limits.max_inbound_paste_bytes,
+    ) {
+        Ok(i) => i,
+        Err(e) => return Ok(single_error_resp(run_id, &e)),
+    };
+
+    let mut last_attach: Option<(u64, ReplayPolicy)> = None;
+
+    let ops = req.get("ops")?.as_arr()?;
+    let mut observations: Vec<String> = Vec::new();
+    for op_obj in ops {
+        let op = op_obj.get("op")?.as_str()?;
+        match op {
+            "feed" => {
+                let chunks: Vec<Vec<u8>> = if let Ok(chunks_arr) = op_obj.get("chunks_hex") {
+                    let mut v = Vec::new();
+                    for item in chunks_arr.as_arr()? {
+                        v.push(decode_hex(item.as_str()?)?);
+                    }
+                    v
+                } else {
+                    vec![decode_hex(op_obj.get("bytes_hex")?.as_str()?)?]
+                };
+                let mut all_titles = Vec::new();
+                let mut err: Option<DetachedError> = None;
+                for chunk in &chunks {
+                    match session.feed(chunk) {
+                        Ok(titles) => all_titles.extend(titles),
+                        Err(e) => {
+                            err = Some(e);
+                            break;
+                        }
+                    }
+                }
+                if let Some(e) = err {
+                    observations.push(fmt_detached_error(&e));
+                } else {
+                    let ts: Vec<String> = all_titles.iter().map(fmt_title).collect();
+                    observations.push(format!(
+                        "{{\"offset\":\"{}\",\"titles\":[{}]}}",
+                        session.offset(),
+                        ts.join(",")
+                    ));
+                }
+            }
+            "resize" => {
+                let cols = op_obj.get("cols")?.as_u64()? as u16;
+                let rows = op_obj.get("rows")?.as_u64()? as u16;
+                match session.resize(cols, rows) {
+                    Ok(()) => observations.push("{\"ok\":true}".into()),
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "mark_gap" => {
+                session.mark_gap();
+                observations.push("{\"ok\":true}".into());
+            }
+            "keyboard" => {
+                observations.push(fmt_keyboard(session.keyboard()));
+            }
+            "snapshot" => {
+                let requested_cursor = match parse_u64_offset(op_obj.get("requested_cursor")?) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        observations.push(fmt_detached_error(&e));
+                        continue;
+                    }
+                };
+                let gen_req = match parse_u64_offset(op_obj.get("generation")?) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        observations.push(fmt_detached_error(&e));
+                        continue;
+                    }
+                };
+                let vdims_obj = op_obj.get("viewer_dims")?;
+                let cols = vdims_obj.get("cols")?.as_u64()? as u16;
+                let rows = vdims_obj.get("rows")?.as_u64()? as u16;
+                let viewer_dims = match Dimensions::new(cols, rows) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        observations.push(fmt_detached_error(&e));
+                        continue;
+                    }
+                };
+                let pol = op_obj.get("policy")?;
+                let invalid_utf8_mode = match pol.get("invalid_utf8_mode")?.as_str()? {
+                    "replace" => InvalidUtf8Mode::Replace,
+                    "omit" => InvalidUtf8Mode::Omit,
+                    other => return Err(format!("invalid invalid_utf8_mode '{other}'")),
+                };
+                let policy = ReplayPolicy {
+                    strip_bidi: pol.get("strip_bidi")?.as_bool()?,
+                    invalid_utf8_mode,
+                };
+                match session.snapshot(gen_req, requested_cursor, viewer_dims, policy) {
+                    Ok(snap) => {
+                        last_attach = Some((snap.attach_offset, policy));
+                        observations.push(fmt_snapshot(&snap));
+                    }
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "filter_live_handoff" => {
+                let (attach_offset, policy) =
+                    last_attach.ok_or("filter_live_handoff called before snapshot")?;
+                let unit = session
+                    .last_completed_unit()
+                    .ok_or("filter_live_handoff called without a completed unit")?;
+                let raw_bytes: Option<Vec<u8>> = match op_obj.get("raw_bytes_for_span")? {
+                    Json::Null => None,
+                    Json::Str(hex) => Some(decode_hex(hex)?),
+                    _ => return Err("raw_bytes_for_span must be string or null".into()),
+                };
+                let res = filter_live_handoff(unit, raw_bytes.as_deref(), attach_offset, policy);
+                observations.push(fmt_handoff(&res));
+            }
+            "register_viewer" => {
+                let viewer_id = op_obj.get("viewer_id")?.as_str()?;
+                let min_interval_ms = op_obj.get("min_interval_ms")?.as_u64()?;
+                match coalescer.register_viewer(viewer_id, min_interval_ms) {
+                    Ok(()) => observations.push("{\"ok\":true}".into()),
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "unregister_viewer" => {
+                let viewer_id = op_obj.get("viewer_id")?.as_str()?;
+                match coalescer.unregister_viewer(viewer_id) {
+                    Ok(()) => observations.push("{\"ok\":true}".into()),
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "on_title" => {
+                let viewer_id = op_obj.get("viewer_id")?.as_str()?;
+                let now_ms = op_obj.get("now_ms")?.as_u64()?;
+                let t_obj = op_obj.get("title")?;
+                let text_bytes = decode_hex(t_obj.get("text_bytes")?.as_str()?)?;
+                let truncated = t_obj.get("truncated")?.as_bool()?;
+                let source_offset = match parse_u64_offset(t_obj.get("source_offset")?) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        observations.push(fmt_detached_error(&e));
+                        continue;
+                    }
+                };
+                let title = TitleUpdate {
+                    text_bytes,
+                    truncated,
+                    source_offset,
+                };
+                match coalescer.on_title(viewer_id, title, now_ms) {
+                    Ok(del) => observations.push(fmt_title_delivery(&del)),
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "tick" => {
+                let viewer_id = op_obj.get("viewer_id")?.as_str()?;
+                let now_ms = op_obj.get("now_ms")?.as_u64()?;
+                match coalescer.tick(viewer_id, now_ms) {
+                    Ok(del) => observations.push(fmt_title_delivery(&del)),
+                    Err(e) => observations.push(fmt_detached_error(&e)),
+                }
+            }
+            "inbound_feed" => {
+                let chunks: Vec<Vec<u8>> = if let Ok(chunks_arr) = op_obj.get("chunks_hex") {
+                    let mut v = Vec::new();
+                    for item in chunks_arr.as_arr()? {
+                        v.push(decode_hex(item.as_str()?)?);
+                    }
+                    v
+                } else {
+                    vec![decode_hex(op_obj.get("bytes_hex")?.as_str()?)?]
+                };
+                let mut all_events = Vec::new();
+                let mut err: Option<DetachedError> = None;
+                for chunk in &chunks {
+                    match inbound.feed(chunk) {
+                        Ok(evs) => all_events.extend(evs),
+                        Err(e) => {
+                            err = Some(e);
+                            break;
+                        }
+                    }
+                }
+                if let Some(e) = err {
+                    observations.push(fmt_detached_error(&e));
+                } else {
+                    let evs: Vec<String> = all_events.iter().map(fmt_inbound_event).collect();
+                    observations.push(format!(
+                        "{{\"inbound_offset\":\"{}\",\"events\":[{}],\"finished\":{}}}",
+                        inbound.offset(),
+                        evs.join(","),
+                        inbound.is_finished()
+                    ));
+                }
+            }
+            "inbound_finish" => {
+                let evs = inbound.finish();
+                let evs_str: Vec<String> = evs.iter().map(fmt_inbound_event).collect();
+                observations.push(format!(
+                    "{{\"inbound_offset\":\"{}\",\"events\":[{}],\"finished\":{}}}",
+                    inbound.offset(),
+                    evs_str.join(","),
+                    inbound.is_finished()
+                ));
+            }
+            other => return Err(format!("unknown v2 op '{other}'")),
         }
     }
 

@@ -132,6 +132,20 @@ impl StreamDecoder {
         self.limits
     }
 
+    /// Whether the decoder is currently in `State::Ground`.
+    pub fn is_ground(&self) -> bool {
+        self.state == State::Ground
+    }
+
+    /// Start offset of the currently pending unfinished unit, if not in `State::Ground`.
+    pub fn pending_start(&self) -> Option<u64> {
+        match self.state {
+            State::Ground => None,
+            State::Utf8Pending => Some(self.utf8_start),
+            _ => Some(self.seq_start),
+        }
+    }
+
     /// Reset parser to `ground` without emitting an incomplete diagnostic (`MOD-05`).
     pub fn mark_gap(&mut self) {
         self.clear_seq();
