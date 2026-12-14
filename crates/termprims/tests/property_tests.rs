@@ -324,3 +324,43 @@ fn paste_del_and_offset_overflow_boundaries() {
     );
     assert_eq!(obs.offset(), MAX_OFFSET);
 }
+
+#[test]
+fn dcs_query_refuses_embedded_c0_or_del() {
+    let limits = Limits::default();
+    let mut obs = StreamObserver::with_origin(
+        0,
+        C1Mode::Utf8Only,
+        InitialKnowledge::FreshTerminal,
+        false,
+        limits,
+    )
+    .unwrap();
+    // ESC P \x07 + q 544e ESC \ (embedded BEL in dcs_entry -> must NOT match xtgettcap query)
+    let evs1 = obs.feed(b"\x1bP\x07+q544e\x1b\\").unwrap();
+    assert!(
+        evs1.iter().any(|e| matches!(
+            e,
+            Event::Dcs {
+                had_embedded_c0_or_del: true,
+                ..
+            }
+        )),
+        "expected Event::Dcs with had_embedded_c0_or_del=true, got {evs1:?}"
+    );
+    assert!(!evs1.iter().any(|e| matches!(e, Event::Query { .. })));
+
+    // ESC P \x7f $ q m ESC \ (embedded DEL in dcs_entry -> must NOT match decrqss query)
+    let evs2 = obs.feed(b"\x1bP\x7f$qm\x1b\\").unwrap();
+    assert!(
+        evs2.iter().any(|e| matches!(
+            e,
+            Event::Dcs {
+                had_embedded_c0_or_del: true,
+                ..
+            }
+        )),
+        "expected Event::Dcs with had_embedded_c0_or_del=true, got {evs2:?}"
+    );
+    assert!(!evs2.iter().any(|e| matches!(e, Event::Query { .. })));
+}

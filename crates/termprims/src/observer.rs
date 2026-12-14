@@ -184,6 +184,7 @@ impl StreamObserver {
                     final_byte,
                     payload,
                     terminator,
+                    had_embedded_c0_or_del,
                 } => {
                     if let Some(kind) = classify_dcs_query(
                         private_marker,
@@ -191,6 +192,7 @@ impl StreamObserver {
                         &intermediates,
                         final_byte,
                         &payload,
+                        had_embedded_c0_or_del,
                     ) {
                         out.push(Event::Query { range, kind });
                     } else {
@@ -202,6 +204,7 @@ impl StreamObserver {
                             final_byte,
                             payload,
                             terminator,
+                            had_embedded_c0_or_del,
                         });
                     }
                 }
@@ -431,8 +434,13 @@ pub(crate) fn classify_dcs_query(
     intermediates: &[u8],
     final_byte: u8,
     payload: &[u8],
+    had_embedded_c0_or_del: bool,
 ) -> Option<QueryKind> {
-    if private_marker.is_some() || !params.is_empty() || final_byte != b'q' {
+    if had_embedded_c0_or_del
+        || private_marker.is_some()
+        || !params.is_empty()
+        || final_byte != b'q'
+    {
         return None;
     }
     match intermediates {

@@ -379,6 +379,7 @@ pub enum Event {
         final_byte: u8,
         payload: Vec<u8>,
         terminator: StringTerminator,
+        had_embedded_c0_or_del: bool,
     },
     ControlString {
         range: ByteRange,

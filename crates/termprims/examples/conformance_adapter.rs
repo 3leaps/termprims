@@ -440,6 +440,7 @@ fn fmt_event(ev: &Event) -> String {
             final_byte,
             payload,
             terminator,
+            had_embedded_c0_or_del: _,
         } => {
             let pm = match private_marker {
                 Some(b) => b.to_string(),

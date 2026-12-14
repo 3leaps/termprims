@@ -1287,6 +1287,7 @@ impl StreamDecoder {
             final_byte: self.dcs_final,
             payload: std::mem::take(&mut self.payload),
             terminator,
+            had_embedded_c0_or_del: self.had_embedded_c0_or_del,
         };
         self.clear_seq();
         self.state = State::Ground;
