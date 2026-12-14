@@ -3,9 +3,9 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check ts-check spec-check conformance-check conformance-rust
+.PHONY: check precommit test-rust clippy fmt-check deps-check ts-check spec-check conformance-check conformance-rust conformance-both
 
-check: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-rust ts-check
+check: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-both ts-check
 
 precommit: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-rust
 
@@ -26,6 +26,7 @@ spec-check:
 
 conformance-check:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate
+	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py --schema-revision v2 validate
 	uv run --with jsonschema python3 -m unittest conformance.runner.test_runner
 
 conformance-rust:
@@ -33,9 +34,21 @@ conformance-rust:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
 		--adapter 'rust=target/debug/examples/conformance_adapter'
 
+conformance-both:
+	cargo build --example conformance_adapter
+	@if [ -d bindings/typescript/node_modules ]; then \
+		(cd bindings/typescript && npm run build) && \
+		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
+			--adapter 'rust=target/debug/examples/conformance_adapter' \
+			--adapter 'typescript=node bindings/typescript/test/adapter.mjs'; \
+	else \
+		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
+			--adapter 'rust=target/debug/examples/conformance_adapter'; \
+	fi
+
 ts-check:
 	@if [ -d bindings/typescript/node_modules ]; then \
-		(cd bindings/typescript && npx tsc --noEmit); \
+		(cd bindings/typescript && npx tsc --noEmit && npm run build && npm test); \
 	else \
-		echo "ts-check: skipping tsc (bindings/typescript/node_modules not installed; run npm ci in bindings/typescript)"; \
+		echo "ts-check: skipping tsc/test (bindings/typescript/node_modules not installed; run npm ci in bindings/typescript)"; \
 	fi

@@ -1,0 +1,142 @@
+{
+  "id": "keyboard-main-push-set-pop",
+  "schema_revision": "v2",
+  "clauses": [
+    "KBD-01"
+  ],
+  "witness": "A main-screen Kitty stack accepts push, bitwise modify, and one-pop with bottom-to-top state exposed independently of decoder events.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3e3575"
+      },
+      {
+        "op": "keyboard"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3d333b3275"
+      },
+      {
+        "op": "keyboard"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3c3175"
+      },
+      {
+        "op": "keyboard"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "offset": "5",
+      "titles": []
+    },
+    {
+      "main_stack": {
+        "status": "known",
+        "entries": [
+          5
+        ],
+        "overflowed": false,
+        "source_offset": "0"
+      },
+      "alt_stack": {
+        "status": "known",
+        "entries": [],
+        "overflowed": false,
+        "source_offset": null
+      },
+      "modify_other_keys": {
+        "value": {
+          "status": "known",
+          "level": 0
+        },
+        "source_offset": null
+      }
+    },
+    {
+      "offset": "12",
+      "titles": []
+    },
+    {
+      "main_stack": {
+        "status": "known",
+        "entries": [
+          7
+        ],
+        "overflowed": false,
+        "source_offset": "5"
+      },
+      "alt_stack": {
+        "status": "known",
+        "entries": [],
+        "overflowed": false,
+        "source_offset": null
+      },
+      "modify_other_keys": {
+        "value": {
+          "status": "known",
+          "level": 0
+        },
+        "source_offset": null
+      }
+    },
+    {
+      "offset": "17",
+      "titles": []
+    },
+    {
+      "main_stack": {
+        "status": "known",
+        "entries": [],
+        "overflowed": false,
+        "source_offset": "12"
+      },
+      "alt_stack": {
+        "status": "known",
+        "entries": [],
+        "overflowed": false,
+        "source_offset": null
+      },
+      "modify_other_keys": {
+        "value": {
+          "status": "known",
+          "level": 0
+        },
+        "source_offset": null
+      }
+    }
+  ]
+}

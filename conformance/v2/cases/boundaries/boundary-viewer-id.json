@@ -1,0 +1,80 @@
+{
+  "id": "boundary-viewer-id",
+  "schema_revision": "v2",
+  "clauses": [
+    "TTL-02",
+    "DLIM-02"
+  ],
+  "witness": "64 two-byte scalars fill the ID limit. One more ASCII byte exceeds it. A timestamp one beyond the precise bound cannot advance the clock.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "register_viewer",
+        "viewer_id": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9a",
+        "min_interval_ms": 1
+      },
+      {
+        "op": "register_viewer",
+        "viewer_id": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "min_interval_ms": 1
+      },
+      {
+        "op": "tick",
+        "viewer_id": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "now_ms": 9007199254740992
+      },
+      {
+        "op": "tick",
+        "viewer_id": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "now_ms": 0
+      }
+    ]
+  },
+  "expected": [
+    {
+      "error": {
+        "code": "invalid_viewer_id"
+      }
+    },
+    {
+      "ok": true
+    },
+    {
+      "error": {
+        "code": "invalid_clock"
+      }
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    }
+  ]
+}

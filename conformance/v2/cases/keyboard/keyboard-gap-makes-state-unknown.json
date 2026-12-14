@@ -1,0 +1,103 @@
+{
+  "id": "keyboard-gap-makes-state-unknown",
+  "schema_revision": "v2",
+  "clauses": [
+    "RNG-02",
+    "KBD-02"
+  ],
+  "witness": "A gap invalidates both screen stacks and modifyOtherKeys at the exact current source position. A later Kitty command cannot choose an unknown active screen and leaves both stacks unknown.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3e3575"
+      },
+      {
+        "op": "mark_gap"
+      },
+      {
+        "op": "keyboard"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3e3275"
+      },
+      {
+        "op": "keyboard"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "offset": "5",
+      "titles": []
+    },
+    {
+      "ok": true
+    },
+    {
+      "main_stack": {
+        "status": "unknown",
+        "source_offset": "5"
+      },
+      "alt_stack": {
+        "status": "unknown",
+        "source_offset": "5"
+      },
+      "modify_other_keys": {
+        "value": {
+          "status": "unknown"
+        },
+        "source_offset": "5"
+      }
+    },
+    {
+      "offset": "10",
+      "titles": []
+    },
+    {
+      "main_stack": {
+        "status": "unknown",
+        "source_offset": "5"
+      },
+      "alt_stack": {
+        "status": "unknown",
+        "source_offset": "5"
+      },
+      "modify_other_keys": {
+        "value": {
+          "status": "unknown"
+        },
+        "source_offset": "5"
+      }
+    }
+  ]
+}

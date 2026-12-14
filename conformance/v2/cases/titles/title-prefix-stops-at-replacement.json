@@ -1,0 +1,56 @@
+{
+  "id": "title-prefix-stops-at-replacement",
+  "schema_revision": "v2",
+  "clauses": [
+    "TTL-01"
+  ],
+  "witness": "After A, the replacement for FF needs three bytes and only one remains. The following ASCII b cannot extend the prefix.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 2,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d303b41ff6207"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "offset": "8",
+      "titles": [
+        {
+          "text_bytes": "41",
+          "truncated": true,
+          "source_offset": "0"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "id": "session-gap-size-priority",
+  "schema_revision": "v2",
+  "clauses": [
+    "RNG-01",
+    "SNP-02",
+    "SNP-03"
+  ],
+  "witness": "Two bytes survive wrap, but the viewer width differs. Report the missing prefix after size mismatch and emit no tail.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 2,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "41424344"
+      },
+      {
+        "op": "snapshot",
+        "requested_cursor": "0",
+        "viewer_dims": {
+          "cols": 79,
+          "rows": 24
+        },
+        "generation": "1",
+        "policy": {
+          "strip_bidi": true,
+          "invalid_utf8_mode": "replace"
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "offset": "4",
+      "titles": []
+    },
+    {
+      "generation": "1",
+      "earliest_retained": "2",
+      "attach_offset": "4",
+      "continuity": "gap",
+      "selected_interval": null,
+      "lost_interval": [
+        "0",
+        "2"
+      ],
+      "modes_at_start": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "modes_at_end": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_start": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_end": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "replay_bytes": "",
+      "reconciliation_bytes": "",
+      "next_cursor": "4",
+      "pending_suffix_start": null,
+      "repaint_required": true,
+      "repaint_reasons": [
+        "size_mismatch",
+        "history_gap"
+      ],
+      "discarded_ranges": [],
+      "reason_counts": {}
+    }
+  ]
+}

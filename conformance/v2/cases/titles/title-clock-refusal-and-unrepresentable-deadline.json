@@ -1,0 +1,102 @@
+{
+  "id": "title-clock-refusal-and-unrepresentable-deadline",
+  "schema_revision": "v2",
+  "clauses": [
+    "DLIM-02",
+    "TTL-02"
+  ],
+  "witness": "At the largest safe timestamp, a one-millisecond interval produces a pending update whose next due time is intentionally null. A later backward tick is refused without changing that pending state.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "register_viewer",
+        "viewer_id": "v",
+        "min_interval_ms": 1
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "41",
+          "truncated": false,
+          "source_offset": "0"
+        },
+        "now_ms": 9007199254740991
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "42",
+          "truncated": false,
+          "source_offset": "1"
+        },
+        "now_ms": 9007199254740991
+      },
+      {
+        "op": "tick",
+        "viewer_id": "v",
+        "now_ms": 9007199254740990
+      },
+      {
+        "op": "tick",
+        "viewer_id": "v",
+        "now_ms": 9007199254740991
+      }
+    ]
+  },
+  "expected": [
+    {
+      "ok": true
+    },
+    {
+      "delivered": {
+        "text_bytes": "41",
+        "truncated": false,
+        "source_offset": "0"
+      },
+      "next_due_ms": null
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    },
+    {
+      "error": {
+        "code": "backward_clock"
+      }
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    }
+  ]
+}

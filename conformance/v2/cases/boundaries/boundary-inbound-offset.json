@@ -1,0 +1,73 @@
+{
+  "id": "boundary-inbound-offset",
+  "schema_revision": "v2",
+  "clauses": [
+    "INB-01",
+    "CNT-04"
+  ],
+  "witness": "A two-byte inbound call cannot fit, so neither byte is consumed. A one-byte retry succeeds at the original position.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "18446744073709551614",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "inbound_feed",
+        "bytes_hex": "4142"
+      },
+      {
+        "op": "inbound_feed",
+        "bytes_hex": "ff"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "error": {
+        "code": "offset_overflow",
+        "current_offset": "18446744073709551614",
+        "attempted_bytes": 2,
+        "max_offset": "18446744073709551615"
+      }
+    },
+    {
+      "inbound_offset": "18446744073709551615",
+      "events": [
+        {
+          "type": "keystrokes",
+          "range": [
+            "18446744073709551614",
+            "18446744073709551615"
+          ],
+          "bytes_hex": "ff"
+        }
+      ],
+      "finished": false
+    }
+  ]
+}
