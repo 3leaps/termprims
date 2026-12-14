@@ -3,11 +3,13 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check ts-check spec-check conformance-check conformance-rust conformance-both
+.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check conformance-check conformance-rust conformance-both ts-check
 
-check: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-both ts-check
+VERSION := $(shell tr -d '[:space:]' < VERSION)
 
-precommit: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-rust
+check: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-both ts-check
+
+precommit: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-rust
 
 fmt-check:
 	cargo fmt --all -- --check
@@ -21,6 +23,11 @@ test-rust:
 deps-check:
 	bash scripts/deps-check.sh
 
+version-check:
+	@test "$(VERSION)" = "$$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" || { echo "VERSION and Cargo.toml differ"; exit 1; }
+	@test "$(VERSION)" = "$$(python3 -I -c 'import json; print(json.load(open("bindings/typescript/package.json"))["version"])')" || { echo "VERSION and bindings/typescript/package.json differ"; exit 1; }
+	@echo "[ok] version-check ($(VERSION))"
+
 spec-check:
 	python3 -I -c 'import json; json.load(open("docs/spec/decoder-transitions.json"))'
 
@@ -33,6 +40,8 @@ conformance-rust:
 	cargo build --example conformance_adapter
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
 		--adapter 'rust=target/debug/examples/conformance_adapter'
+	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py --schema-revision v2 check \
+		--adapter 'rust=target/debug/examples/conformance_adapter'
 
 conformance-both:
 	cargo build --example conformance_adapter
@@ -40,9 +49,14 @@ conformance-both:
 		(cd bindings/typescript && npm run build) && \
 		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
 			--adapter 'rust=target/debug/examples/conformance_adapter' \
+			--adapter 'typescript=node bindings/typescript/test/adapter.mjs' && \
+		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py --schema-revision v2 check \
+			--adapter 'rust=target/debug/examples/conformance_adapter' \
 			--adapter 'typescript=node bindings/typescript/test/adapter.mjs'; \
 	else \
 		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
+			--adapter 'rust=target/debug/examples/conformance_adapter' && \
+		uv run --with jsonschema python3 conformance/runner/termprims_conformance.py --schema-revision v2 check \
 			--adapter 'rust=target/debug/examples/conformance_adapter'; \
 	fi
 

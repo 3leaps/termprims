@@ -49,8 +49,8 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
 
-      - name: Format, clippy, test, deps-check, spec-check
-        run: make fmt-check clippy test-rust deps-check spec-check
+      - name: Format, clippy, test, deps-check, version-check, spec-check
+        run: make fmt-check clippy test-rust deps-check version-check spec-check
 
   conformance:
     name: conformance (catalog + runner)
@@ -89,6 +89,9 @@ jobs:
           cargo build --example conformance_adapter
           (cd bindings/typescript && npm ci --ignore-scripts && npm run build)
           python3 conformance/runner/termprims_conformance.py check \
+            --adapter 'rust=target/debug/examples/conformance_adapter' \
+            --adapter 'typescript=node bindings/typescript/test/adapter.mjs'
+          python3 conformance/runner/termprims_conformance.py --schema-revision v2 check \
             --adapter 'rust=target/debug/examples/conformance_adapter' \
             --adapter 'typescript=node bindings/typescript/test/adapter.mjs'
 
