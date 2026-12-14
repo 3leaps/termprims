@@ -44,6 +44,32 @@ impl StreamObserver {
         })
     }
 
+    /// Create an observer starting from an explicit ground-state `ModeState`.
+    pub(crate) fn from_ground_state(
+        initial_offset: u64,
+        c1_mode: C1Mode,
+        modes: ModeState,
+        observe_modes: bool,
+        limits: Limits,
+    ) -> Result<Self, Error> {
+        let decoder = StreamDecoder::with_origin(initial_offset, c1_mode, limits)?;
+        Ok(Self {
+            decoder,
+            observe_modes,
+            modes,
+        })
+    }
+
+    /// Whether the underlying decoder is in `State::Ground`.
+    pub fn is_ground(&self) -> bool {
+        self.decoder.is_ground()
+    }
+
+    /// Start offset of the currently pending unfinished unit, if any.
+    pub fn pending_start(&self) -> Option<u64> {
+        self.decoder.pending_start()
+    }
+
     /// Current consumed stream byte offset.
     pub fn offset(&self) -> u64 {
         self.decoder.offset()
