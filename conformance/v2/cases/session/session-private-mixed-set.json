@@ -1,0 +1,496 @@
+{
+  "id": "session-private-mixed-set",
+  "schema_revision": "v2",
+  "clauses": [
+    "MOD-03",
+    "SNP-02",
+    "SNP-04"
+  ],
+  "witness": "Setting 2004 changes bracketed paste. The untracked second slot prevents passing the sequence as a tracked mode. Attach before the final byte. Handoff and snapshot each own the full span once and request repaint.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3f323030343b31303035"
+      },
+      {
+        "op": "snapshot",
+        "requested_cursor": "0",
+        "viewer_dims": {
+          "cols": 80,
+          "rows": 24
+        },
+        "generation": "1",
+        "policy": {
+          "strip_bidi": true,
+          "invalid_utf8_mode": "replace"
+        }
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "68"
+      },
+      {
+        "op": "filter_live_handoff",
+        "raw_bytes_for_span": "1b5b3f323030343b3130303568"
+      },
+      {
+        "op": "snapshot",
+        "requested_cursor": "0",
+        "viewer_dims": {
+          "cols": 80,
+          "rows": 24
+        },
+        "generation": "1",
+        "policy": {
+          "strip_bidi": true,
+          "invalid_utf8_mode": "replace"
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "offset": "12",
+      "titles": []
+    },
+    {
+      "generation": "1",
+      "earliest_retained": "0",
+      "attach_offset": "12",
+      "continuity": "complete",
+      "selected_interval": [
+        "0",
+        "0"
+      ],
+      "lost_interval": null,
+      "modes_at_start": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "modes_at_end": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_start": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_end": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "replay_bytes": "",
+      "reconciliation_bytes": "",
+      "next_cursor": "0",
+      "pending_suffix_start": "0",
+      "repaint_required": false,
+      "repaint_reasons": [],
+      "discarded_ranges": [],
+      "reason_counts": {}
+    },
+    {
+      "offset": "13",
+      "titles": []
+    },
+    {
+      "emit_bytes": "",
+      "reconciliation_bytes": "1b5b3f3230303468",
+      "suppressed": true,
+      "discarded_range": {
+        "start": "0",
+        "end": "13",
+        "reason": "suppressed_control"
+      },
+      "repaint_required": true,
+      "repaint_reasons": [
+        "unsupported_state_change"
+      ]
+    },
+    {
+      "generation": "1",
+      "earliest_retained": "0",
+      "attach_offset": "13",
+      "continuity": "complete",
+      "selected_interval": [
+        "0",
+        "13"
+      ],
+      "lost_interval": null,
+      "modes_at_start": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "modes_at_end": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": "0"
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_start": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "keyboard_at_end": {
+        "main_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "alt_stack": {
+          "status": "known",
+          "entries": [],
+          "overflowed": false,
+          "source_offset": null
+        },
+        "modify_other_keys": {
+          "value": {
+            "status": "known",
+            "level": 0
+          },
+          "source_offset": null
+        }
+      },
+      "replay_bytes": "",
+      "reconciliation_bytes": "1b5b3f3230303468",
+      "next_cursor": "13",
+      "pending_suffix_start": null,
+      "repaint_required": true,
+      "repaint_reasons": [
+        "unsupported_state_change"
+      ],
+      "discarded_ranges": [
+        {
+          "start": "0",
+          "end": "13",
+          "reason": "suppressed_control"
+        }
+      ],
+      "reason_counts": {
+        "suppressed_control": 1
+      }
+    }
+  ]
+}
