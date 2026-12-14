@@ -1,0 +1,55 @@
+{
+  "id": "projection-window-extra",
+  "schema_revision": "v1",
+  "clauses": [
+    "PRJ-01",
+    "PRJ-03",
+    "PRJ-04",
+    "PRJ-05",
+    "PRJ-06"
+  ],
+  "witness": "Two slots cannot match the one-slot window grammar.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "sanitize_buffer",
+        "bytes_hex": "1b5b31383b3174",
+        "policy": {
+          "allow_sgr": true,
+          "invalid_utf8_mode": "replace",
+          "strip_bidi": true
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "output_bytes": "",
+      "discarded_ranges": [
+        {
+          "start": "0",
+          "end": "7",
+          "reason": "suppressed_control"
+        }
+      ],
+      "reason_counts": {
+        "suppressed_control": 1
+      },
+      "had_incomplete_tail": false
+    }
+  ]
+}

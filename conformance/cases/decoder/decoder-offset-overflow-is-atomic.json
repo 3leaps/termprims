@@ -1,0 +1,44 @@
+{
+  "id": "decoder-offset-overflow-is-atomic",
+  "schema_revision": "v1",
+  "clauses": [
+    "CNT-04",
+    "CNT-05"
+  ],
+  "witness": "No byte fits at MAX_OFFSET, so the call exposes the overflow and preserves the original offset.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "18446744073709551615",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "41"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [],
+      "offset": "18446744073709551615",
+      "finished": false,
+      "error": {
+        "code": "offset_overflow",
+        "current_offset": "18446744073709551615",
+        "attempted_bytes": 1,
+        "max_offset": "18446744073709551615"
+      }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "id": "projection-replace",
+  "schema_revision": "v1",
+  "clauses": [
+    "PRJ-01",
+    "PRJ-03",
+    "PRJ-04",
+    "PRJ-05",
+    "PRJ-06"
+  ],
+  "witness": "Z interrupts the first prefix. EOF ends the second. Each prefix produces one replacement.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "sanitize_buffer",
+        "bytes_hex": "e2825af090",
+        "policy": {
+          "allow_sgr": true,
+          "invalid_utf8_mode": "replace",
+          "strip_bidi": true
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "output_bytes": "efbfbd5aefbfbd",
+      "discarded_ranges": [
+        {
+          "start": "0",
+          "end": "2",
+          "reason": "invalid_utf8"
+        },
+        {
+          "start": "3",
+          "end": "5",
+          "reason": "incomplete_utf8"
+        }
+      ],
+      "reason_counts": {
+        "invalid_utf8": 1,
+        "incomplete_utf8": 1
+      },
+      "had_incomplete_tail": true
+    }
+  ]
+}

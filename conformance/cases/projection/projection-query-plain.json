@@ -1,0 +1,58 @@
+{
+  "id": "projection-query-plain",
+  "schema_revision": "v1",
+  "clauses": [
+    "PRJ-01",
+    "PRJ-03",
+    "PRJ-04",
+    "PRJ-05",
+    "PRJ-06",
+    "QRY-02",
+    "QRY-03"
+  ],
+  "witness": "A four-byte status request disappears. The later bell remains at source byte six.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "project_plain_text",
+        "bytes_hex": "411b5b366e420743"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "output_bytes": "414243",
+      "discarded_ranges": [
+        {
+          "start": "1",
+          "end": "5",
+          "reason": "suppressed_query"
+        },
+        {
+          "start": "6",
+          "end": "7",
+          "reason": "suppressed_bell"
+        }
+      ],
+      "reason_counts": {
+        "suppressed_query": 1,
+        "suppressed_bell": 1
+      },
+      "had_incomplete_tail": false
+    }
+  ]
+}

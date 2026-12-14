@@ -1,0 +1,64 @@
+{
+  "id": "recovery-restart",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-08",
+    "DEC-12"
+  ],
+  "witness": "The second slot crosses the bound. ESC ends the ignored sequence before a fresh three-byte request.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 1,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b313b321b5b63"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "5"
+          ],
+          "code": "param_overflow"
+        },
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "5"
+          ],
+          "code": "incomplete_control"
+        },
+        {
+          "type": "query",
+          "range": [
+            "5",
+            "8"
+          ],
+          "kind": "da1",
+          "params": {}
+        }
+      ],
+      "offset": "8",
+      "finished": false
+    }
+  ]
+}

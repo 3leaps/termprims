@@ -1,0 +1,183 @@
+{
+  "id": "paste-multiline-mode-and-direct-prepare",
+  "schema_revision": "v1",
+  "clauses": [
+    "PST-02",
+    "PST-04",
+    "PST-05",
+    "PST-06",
+    "PST-08"
+  ],
+  "witness": "The same two-line byte buffer reaches three policy outcomes solely from explicitly supplied mode knowledge. A known bracketed mode may prepare directly.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "assess_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "unknown"
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "prepare_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        },
+        "confirmation": null
+      },
+      {
+        "op": "prepare_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": true
+          }
+        },
+        "confirmation": null
+      }
+    ]
+  },
+  "expected": [
+    {
+      "decision": "reject",
+      "reasons": [
+        "multiline_unknown_mode"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "multiline_unknown_mode"
+        }
+      ],
+      "line_count": 2,
+      "line_break_count": 1,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    },
+    {
+      "decision": "confirm",
+      "reasons": [
+        "multiline_unbracketed"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "multiline_unbracketed"
+        }
+      ],
+      "line_count": 2,
+      "line_break_count": 1,
+      "has_trailing_newline": false,
+      "proposed_content": "610a62",
+      "framing": "unframed"
+    },
+    {
+      "assessment": {
+        "decision": "confirm",
+        "reasons": [
+          "multiline_unbracketed"
+        ],
+        "affected_ranges": [
+          {
+            "start": "1",
+            "end": "2",
+            "reason": "multiline_unbracketed"
+          }
+        ],
+        "line_count": 2,
+        "line_break_count": 1,
+        "has_trailing_newline": false,
+        "proposed_content": "610a62",
+        "framing": "unframed"
+      },
+      "plan": null,
+      "code": "confirmation_required"
+    },
+    {
+      "assessment": {
+        "decision": "allow",
+        "reasons": [
+          "multiline_bracketed"
+        ],
+        "affected_ranges": [
+          {
+            "start": "1",
+            "end": "2",
+            "reason": "multiline_bracketed"
+          }
+        ],
+        "line_count": 2,
+        "line_break_count": 1,
+        "has_trailing_newline": false,
+        "proposed_content": "610a62",
+        "framing": "bracketed"
+      },
+      "plan": {
+        "bytes": "1b5b3230307e610a621b5b3230317e",
+        "framing": "bracketed"
+      }
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "schema_version": "1",
+  "contract_revision": "v1-draft-07",
+  "profile": "unix-pty-xterm-v1",
+  "match_rule": "first_match_wins",
+  "match_rule_note": "Within each state's transition array, rows are evaluated strictly in listed order and the first row whose byte class AND when guard both match wins. any_other matches the complement of all earlier rows across 0x00..=0xFF. Named-class complements (c1_raw_other, esc_final_other) match strictly their named base class (c1_raw = 0x80..=0x9F, esc_final = 0x30..=0x7E) MINUS earlier matched rows in that state and never consume bytes outside their base class. Paired limit rows share their byte class and are partitioned by mutually exclusive when guards defined in guard_predicates.",
+  "guard_predicates": {
+    "payload_len < max_control_string_bytes": "Current retained control-string payload byte length is strictly less than limits.max_control_string_bytes.",
+    "payload_len >= max_control_string_bytes": "Exact negation of payload_len < max_control_string_bytes; retaining the incoming byte would exceed limits.max_control_string_bytes.",
+    "intermediates_within_limit": "intermediates_len < limits.max_intermediates (retaining the incoming intermediate byte will not exceed limits.max_intermediates).",
+    "intermediates_exceed_limit": "intermediates_len >= limits.max_intermediates (exact negation of intermediates_within_limit).",
+    "param_within_limits": "Let next_slot_count = (if byte == ';' { if params_len == 0 { 2 } else { params_len + 1 } } else if params_len == 0 { 1 } else { params_len }) and next_subparam_count = (if byte == ':' { current_subparams_len + 1 } else if byte == ';' { 0 } else { current_subparams_len }). Holds iff next_slot_count <= limits.max_csi_params && next_subparam_count <= limits.max_csi_subparams.",
+    "param_exceeds_limits": "Exact negation of param_within_limits: next_slot_count > limits.max_csi_params || next_subparam_count > limits.max_csi_subparams."
+  },
+  "description": "Normative incremental terminal stream decoder state machine for Slice 1 (DEC VT500-derived, UTF-8-aware, bounded discard).",
+  "states": [
+    "ground",
+    "utf8_pending",
+    "escape",
+    "escape_intermediate",
+    "csi_entry",
+    "csi_param",
+    "csi_intermediate",
+    "csi_ignore",
+    "osc_string",
+    "osc_esc",
+    "osc_discard",
+    "osc_discard_esc",
+    "dcs_entry",
+    "dcs_param",
+    "dcs_intermediate",
+    "dcs_passthrough",
+    "dcs_esc",
+    "dcs_discard",
+    "dcs_discard_esc",
+    "dcs_ignore",
+    "dcs_ignore_esc",
+    "sos_pm_apc_string",
+    "sos_pm_apc_esc",
+    "sos_pm_apc_discard",
+    "sos_pm_apc_discard_esc"
+  ],
+  "byte_classes": {
+    "c0_exec": "0x00..=0x17, 0x19, 0x1C..=0x1F",
+    "can_sub": "0x18, 0x1A",
+    "esc": "0x1B",
+    "bel": "0x07",
+    "ascii_printable": "0x20..=0x7E",
+    "del": "0x7F",
+    "intermediate": "0x20..=0x2F",
+    "param_digit_sep": "0x30..=0x39, 0x3A, 0x3B",
+    "private_marker": "0x3C..=0x3F",
+    "csi_final": "0x40..=0x7E",
+    "esc_final": "0x30..=0x7E",
+    "esc_final_other": "esc_final MINUS earlier matched rows in the state",
+    "st_backslash": "0x5C",
+    "c1_raw": "0x80..=0x9F",
+    "c1_raw_other": "c1_raw MINUS earlier matched rows in the state",
+    "c1_st": "0x9C",
+    "utf8_cont": "0x80..=0xBF",
+    "utf8_lead_valid": "0xC2..=0xF4",
+    "utf8_invalid_lead": "0xC0..=0xC1, 0xF5..=0xFF"
+  },
+  "transitions": {
+    "ground": [
+      { "on": "ascii_printable", "action": "emit_text_byte", "next": "ground" },
+      { "on": "c0_exec", "action": "emit_c0", "next": "ground" },
+      { "on": "can_sub", "action": "emit_c0", "next": "ground" },
+      { "on": "del", "action": "emit_c0", "next": "ground" },
+      { "on": "esc", "action": "begin_seq", "next": "escape" },
+      { "on": "utf8_lead_valid", "action": "begin_utf8", "next": "utf8_pending" },
+      { "on": "c1_raw", "when": "c1_mode == utf8_only", "action": "emit_invalid_utf8", "next": "ground" },
+      { "on": "0x9B", "when": "c1_mode == raw_8bit_c1", "action": "begin_seq", "next": "csi_entry" },
+      { "on": "0x9D", "when": "c1_mode == raw_8bit_c1", "action": "begin_seq", "next": "osc_string" },
+      { "on": "0x90", "when": "c1_mode == raw_8bit_c1", "action": "begin_seq", "next": "dcs_entry" },
+      { "on": "0x98,0x9E,0x9F", "when": "c1_mode == raw_8bit_c1", "action": "begin_sos_pm_apc", "next": "sos_pm_apc_string" },
+      { "on": "c1_raw_other", "when": "c1_mode == raw_8bit_c1", "action": "emit_c1_raw", "next": "ground" },
+      { "on": "0xA0..=0xBF", "action": "emit_invalid_utf8", "next": "ground" },
+      { "on": "utf8_invalid_lead", "action": "emit_invalid_utf8", "next": "ground" }
+    ],
+    "utf8_pending": [
+      { "on": "valid_next_utf8_cont_incomplete", "action": "push_utf8_byte", "next": "utf8_pending" },
+      { "on": "valid_next_utf8_cont_complete_c1_scalar", "action": "emit_c1_scalar", "next": "ground" },
+      { "on": "valid_next_utf8_cont_complete_text", "action": "emit_utf8_text", "next": "ground" },
+      { "on": "any_other", "action": "emit_invalid_utf8_pending_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "escape": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "escape" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "escape" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "escape_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "escape_intermediate" },
+      { "on": "0x5B", "action": "enter_csi", "next": "csi_entry" },
+      { "on": "0x5D", "action": "enter_osc", "next": "osc_string" },
+      { "on": "0x50", "action": "enter_dcs", "next": "dcs_entry" },
+      { "on": "0x58,0x5E,0x5F", "action": "enter_sos_pm_apc", "next": "sos_pm_apc_string" },
+      { "on": "esc_final_other", "action": "emit_esc", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "escape_intermediate": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "escape_intermediate" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "escape_intermediate" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_pending_ignore_cause_and_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "escape_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "escape_intermediate" },
+      { "on": "esc_final", "action": "emit_esc_or_param_overflow", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_pending_ignore_cause_and_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "csi_entry": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "csi_entry" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "csi_entry" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "private_marker", "action": "set_private_marker", "next": "csi_param" },
+      { "on": "param_digit_sep", "when": "param_within_limits", "action": "push_param_byte", "next": "csi_param" },
+      { "on": "param_digit_sep", "when": "param_exceeds_limits", "action": "mark_param_overflow", "next": "csi_ignore" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "csi_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "csi_ignore" },
+      { "on": "csi_final", "action": "emit_csi", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "csi_param": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "csi_param" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "csi_param" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "param_digit_sep", "when": "param_within_limits", "action": "push_param_byte", "next": "csi_param" },
+      { "on": "param_digit_sep", "when": "param_exceeds_limits", "action": "mark_param_overflow", "next": "csi_ignore" },
+      { "on": "private_marker", "action": "mark_malformed_ignore", "next": "csi_ignore" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "csi_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "csi_ignore" },
+      { "on": "csi_final", "action": "emit_csi", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "csi_intermediate": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "csi_intermediate" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "csi_intermediate" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "csi_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "csi_ignore" },
+      { "on": "0x30..=0x3F", "action": "mark_malformed_ignore", "next": "csi_ignore" },
+      { "on": "csi_final", "action": "emit_csi", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "csi_ignore": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "csi_ignore" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "csi_ignore" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_pending_ignore_cause_and_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "0x20..=0x3F", "action": "ignore", "next": "csi_ignore" },
+      { "on": "csi_final", "action": "emit_ignore_cause_complete", "next": "ground" },
+      { "on": "0x80..=0xFF", "action": "emit_pending_ignore_cause_and_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "osc_string": [
+      { "on": "bel", "action": "emit_osc_bel", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "osc_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_osc_c1_st", "next": "ground" },
+      { "on": "any_other_within_limit", "when": "payload_len < max_control_string_bytes", "action": "push_payload_byte", "next": "osc_string" },
+      { "on": "any_other_exceeds_limit", "when": "payload_len >= max_control_string_bytes", "action": "clear_payload_enter_discard", "next": "osc_discard" }
+    ],
+    "osc_esc": [
+      { "on": "st_backslash", "action": "emit_osc_st", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_two_incomplete_controls_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_incomplete_control_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "osc_discard": [
+      { "on": "bel", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "osc_discard_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "any_other", "action": "ignore", "next": "osc_discard" }
+    ],
+    "osc_discard_esc": [
+      { "on": "st_backslash", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_overflow_and_two_incomplete_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_overflow_and_incomplete_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "dcs_entry": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "dcs_entry" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "dcs_entry" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "private_marker", "action": "set_private_marker", "next": "dcs_param" },
+      { "on": "param_digit_sep", "when": "param_within_limits", "action": "push_param_byte", "next": "dcs_param" },
+      { "on": "param_digit_sep", "when": "param_exceeds_limits", "action": "mark_param_overflow", "next": "dcs_ignore" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "dcs_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "dcs_ignore" },
+      { "on": "csi_final", "action": "set_dcs_final", "next": "dcs_passthrough" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "dcs_param": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "dcs_param" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "dcs_param" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "param_digit_sep", "when": "param_within_limits", "action": "push_param_byte", "next": "dcs_param" },
+      { "on": "param_digit_sep", "when": "param_exceeds_limits", "action": "mark_param_overflow", "next": "dcs_ignore" },
+      { "on": "private_marker", "action": "mark_malformed_ignore", "next": "dcs_ignore" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "dcs_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "dcs_ignore" },
+      { "on": "csi_final", "action": "set_dcs_final", "next": "dcs_passthrough" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "dcs_intermediate": [
+      { "on": "c0_exec", "action": "emit_c0_mark_embedded", "next": "dcs_intermediate" },
+      { "on": "del", "action": "ignore_mark_embedded", "next": "dcs_intermediate" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_incomplete_control_and_begin_seq", "next": "escape" },
+      { "on": "intermediate", "when": "intermediates_within_limit", "action": "push_intermediate", "next": "dcs_intermediate" },
+      { "on": "intermediate", "when": "intermediates_exceed_limit", "action": "mark_param_overflow", "next": "dcs_ignore" },
+      { "on": "0x30..=0x3F", "action": "mark_malformed_ignore", "next": "dcs_ignore" },
+      { "on": "csi_final", "action": "set_dcs_final", "next": "dcs_passthrough" },
+      { "on": "0x80..=0xFF", "action": "emit_incomplete_control_and_reprocess_in_ground", "next": "ground" }
+    ],
+    "dcs_passthrough": [
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "dcs_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_dcs_c1_st", "next": "ground" },
+      { "on": "any_other_within_limit", "when": "payload_len < max_control_string_bytes", "action": "push_payload_byte", "next": "dcs_passthrough" },
+      { "on": "any_other_exceeds_limit", "when": "payload_len >= max_control_string_bytes", "action": "clear_payload_enter_discard", "next": "dcs_discard" }
+    ],
+    "dcs_esc": [
+      { "on": "st_backslash", "action": "emit_dcs_st", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_two_incomplete_controls_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_incomplete_control_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "dcs_discard": [
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "dcs_discard_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "any_other", "action": "ignore", "next": "dcs_discard" }
+    ],
+    "dcs_discard_esc": [
+      { "on": "st_backslash", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_overflow_and_two_incomplete_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_overflow_and_incomplete_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "dcs_ignore": [
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "dcs_ignore_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_ignore_cause_complete", "next": "ground" },
+      { "on": "any_other", "action": "ignore", "next": "dcs_ignore" }
+    ],
+    "dcs_ignore_esc": [
+      { "on": "st_backslash", "action": "emit_ignore_cause_complete", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_ignore_cause_and_two_incomplete_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_ignore_cause_and_incomplete_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "sos_pm_apc_string": [
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "sos_pm_apc_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_control_string_c1_st", "next": "ground" },
+      { "on": "any_other_within_limit", "when": "payload_len < max_control_string_bytes", "action": "push_payload_byte", "next": "sos_pm_apc_string" },
+      { "on": "any_other_exceeds_limit", "when": "payload_len >= max_control_string_bytes", "action": "clear_payload_enter_discard", "next": "sos_pm_apc_discard" }
+    ],
+    "sos_pm_apc_esc": [
+      { "on": "st_backslash", "action": "emit_control_string_st", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_two_incomplete_controls_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_incomplete_control_and_dispatch_in_escape", "next": "escape" }
+    ],
+    "sos_pm_apc_discard": [
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "mark_esc_pos", "next": "sos_pm_apc_discard_esc" },
+      { "on": "c1_st", "when": "c1_mode == raw_8bit_c1", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "any_other", "action": "ignore", "next": "sos_pm_apc_discard" }
+    ],
+    "sos_pm_apc_discard_esc": [
+      { "on": "st_backslash", "action": "emit_control_overflow", "next": "ground" },
+      { "on": "can_sub", "action": "emit_cancelled_control", "next": "ground" },
+      { "on": "esc", "action": "emit_overflow_and_two_incomplete_and_begin_seq", "next": "escape" },
+      { "on": "any_other", "action": "emit_overflow_and_incomplete_and_dispatch_in_escape", "next": "escape" }
+    ]
+  },
+  "eof_actions": {
+    "ground": "noop_mark_finished",
+    "utf8_pending": "emit_incomplete_utf8_mark_finished",
+    "control_active": "emit_incomplete_control_mark_finished",
+    "control_discard": "emit_control_overflow_then_incomplete_control_mark_finished",
+    "control_ignore_param_overflow": "emit_param_overflow_then_incomplete_control_mark_finished",
+    "control_ignore_malformed": "emit_malformed_control_then_incomplete_control_mark_finished"
+  }
+}

@@ -1,0 +1,1635 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])"
+    },
+    "schema_revision": {
+      "const": "v1"
+    },
+    "clauses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:CNT|LIM|DEC|PST|PRJ|QRY|MOD)-[0-9]{2}(?![\\s\\S])"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "witness": {
+      "type": "string",
+      "minLength": 1
+    },
+    "request": {
+      "$ref": "#/$defs/request"
+    },
+    "expected": {
+      "$ref": "#/$defs/observations"
+    }
+  },
+  "required": [
+    "id",
+    "schema_revision",
+    "clauses",
+    "witness",
+    "request",
+    "expected"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "request": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "const": "unix-pty-xterm-v1"
+        },
+        "contract_revision": {
+          "const": "v1-draft-07"
+        },
+        "initial_knowledge": {
+          "enum": [
+            "FreshTerminal",
+            "LateAttach"
+          ]
+        },
+        "initial_offset": {
+          "$ref": "#/$defs/offset"
+        },
+        "c1_mode": {
+          "enum": [
+            "utf8_only",
+            "raw_8bit_c1"
+          ]
+        },
+        "observe_modes": {
+          "type": "boolean"
+        },
+        "limits": {
+          "$ref": "#/$defs/limits"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operation"
+          }
+        }
+      },
+      "required": [
+        "profile",
+        "contract_revision",
+        "initial_knowledge",
+        "initial_offset",
+        "c1_mode",
+        "observe_modes",
+        "limits",
+        "ops"
+      ],
+      "additionalProperties": false
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/stream"
+          },
+          {
+            "$ref": "#/$defs/assessment"
+          },
+          {
+            "$ref": "#/$defs/projection"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "invalid_origin",
+                      "invalid_limits",
+                      "buffer_oversize"
+                    ]
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "assessment": {
+                "$ref": "#/$defs/assessment"
+              },
+              "plan": {
+                "type": "object",
+                "properties": {
+                  "bytes": {
+                    "$ref": "#/$defs/hex"
+                  },
+                  "framing": {
+                    "enum": [
+                      "bracketed",
+                      "unframed"
+                    ]
+                  }
+                },
+                "required": [
+                  "bytes",
+                  "framing"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "assessment",
+              "plan"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "assessment": {
+                "$ref": "#/$defs/assessment"
+              },
+              "plan": {
+                "const": null
+              },
+              "code": {
+                "enum": [
+                  "rejected",
+                  "confirmation_required",
+                  "confirmation_stale",
+                  "mode_changed"
+                ]
+              }
+            },
+            "required": [
+              "assessment",
+              "plan",
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^(?:[a-f0-9]{2})*(?![\\s\\S])"
+    },
+    "offset": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})(?![\\s\\S])"
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "max_csi_params": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max_csi_subparams": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max_intermediates": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max_control_string_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max_paste_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "max_buffer_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "max_csi_params",
+        "max_csi_subparams",
+        "max_intermediates",
+        "max_control_string_bytes",
+        "max_paste_bytes",
+        "max_buffer_bytes"
+      ],
+      "additionalProperties": false
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "feed"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            }
+          },
+          "required": [
+            "op",
+            "bytes_hex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "enum": [
+                "finish",
+                "mark_gap"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "assess_paste"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "policy": {
+              "$ref": "#/$defs/policy"
+            },
+            "observed_mode": {
+              "type": "object",
+              "properties": {
+                "bracketed_paste": {
+                  "$ref": "#/$defs/tri"
+                }
+              },
+              "required": [
+                "bracketed_paste"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "op",
+            "bytes_hex",
+            "policy",
+            "observed_mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "prepare_paste"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "policy": {
+              "$ref": "#/$defs/policy"
+            },
+            "observed_mode": {
+              "type": "object",
+              "properties": {
+                "bracketed_paste": {
+                  "$ref": "#/$defs/tri"
+                }
+              },
+              "required": [
+                "bracketed_paste"
+              ],
+              "additionalProperties": false
+            },
+            "confirmation": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "expected_decision": {
+                      "enum": [
+                        "allow",
+                        "confirm",
+                        "reject"
+                      ]
+                    },
+                    "expected_framing": {
+                      "enum": [
+                        "none",
+                        "unframed",
+                        "bracketed"
+                      ]
+                    },
+                    "expected_reasons": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/pasteReason"
+                      },
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "expected_decision",
+                    "expected_framing",
+                    "expected_reasons"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "bytes_hex",
+            "policy",
+            "observed_mode",
+            "confirmation"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "sanitize_buffer"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "policy": {
+              "type": "object",
+              "properties": {
+                "allow_sgr": {
+                  "type": "boolean"
+                },
+                "strip_bidi": {
+                  "type": "boolean"
+                },
+                "invalid_utf8_mode": {
+                  "enum": [
+                    "replace",
+                    "omit"
+                  ]
+                }
+              },
+              "required": [
+                "allow_sgr",
+                "strip_bidi",
+                "invalid_utf8_mode"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "op",
+            "bytes_hex",
+            "policy"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "project_plain_text"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            }
+          },
+          "required": [
+            "op",
+            "bytes_hex"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "stream": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event"
+          }
+        },
+        "offset": {
+          "$ref": "#/$defs/offset"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "modes": {
+          "$ref": "#/$defs/modes"
+        },
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "stream_finished"
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "offset_overflow"
+                },
+                "current_offset": {
+                  "$ref": "#/$defs/offset"
+                },
+                "attempted_bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "max_offset": {
+                  "$ref": "#/$defs/offset"
+                }
+              },
+              "required": [
+                "code",
+                "current_offset",
+                "attempted_bytes",
+                "max_offset"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "events",
+        "offset",
+        "finished"
+      ],
+      "additionalProperties": false
+    },
+    "assessment": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "enum": [
+            "allow",
+            "confirm",
+            "reject"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pasteReason"
+          },
+          "uniqueItems": true
+        },
+        "affected_ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "$ref": "#/$defs/offset"
+              },
+              "end": {
+                "$ref": "#/$defs/offset"
+              },
+              "reason": {
+                "$ref": "#/$defs/pasteReason"
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "line_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "line_break_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "has_trailing_newline": {
+          "type": "boolean"
+        },
+        "proposed_content": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/hex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "framing": {
+          "enum": [
+            "none",
+            "unframed",
+            "bracketed"
+          ]
+        }
+      },
+      "required": [
+        "decision",
+        "reasons",
+        "affected_ranges",
+        "line_count",
+        "line_break_count",
+        "has_trailing_newline",
+        "proposed_content",
+        "framing"
+      ],
+      "additionalProperties": false
+    },
+    "projection": {
+      "type": "object",
+      "properties": {
+        "output_bytes": {
+          "$ref": "#/$defs/hex"
+        },
+        "discarded_ranges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "$ref": "#/$defs/offset"
+              },
+              "end": {
+                "$ref": "#/$defs/offset"
+              },
+              "reason": {
+                "enum": [
+                  "suppressed_query",
+                  "suppressed_clipboard",
+                  "suppressed_title",
+                  "suppressed_bell",
+                  "suppressed_c0",
+                  "suppressed_c1",
+                  "suppressed_bidi",
+                  "suppressed_control",
+                  "invalid_utf8",
+                  "incomplete_utf8",
+                  "incomplete_control",
+                  "control_overflow",
+                  "param_overflow",
+                  "malformed_control"
+                ]
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "reason_counts": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "suppressed_query",
+              "suppressed_clipboard",
+              "suppressed_title",
+              "suppressed_bell",
+              "suppressed_c0",
+              "suppressed_c1",
+              "suppressed_bidi",
+              "suppressed_control",
+              "invalid_utf8",
+              "incomplete_utf8",
+              "incomplete_control",
+              "control_overflow",
+              "param_overflow",
+              "malformed_control"
+            ]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "had_incomplete_tail": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "output_bytes",
+        "discarded_ranges",
+        "reason_counts",
+        "had_incomplete_tail"
+      ],
+      "additionalProperties": false
+    },
+    "tri": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "known"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "status",
+            "enabled"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "pasteReason": {
+      "enum": [
+        "paste_oversize",
+        "invalid_utf8",
+        "embedded_bracketed_paste_marker",
+        "forbidden_c0_control",
+        "forbidden_c1_control",
+        "multiline_unknown_mode",
+        "multiline_unbracketed",
+        "trailing_newline_unbracketed",
+        "bidi_override",
+        "invisible_format_char",
+        "multiline_bracketed"
+      ]
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "unknown_mode_multiline": {
+          "enum": [
+            "reject",
+            "confirm"
+          ]
+        },
+        "allow_unbracketed_multiline": {
+          "type": "boolean"
+        },
+        "confirm_multiline_bracketed": {
+          "type": "boolean"
+        },
+        "bidi_policy": {
+          "enum": [
+            "allow",
+            "confirm",
+            "reject"
+          ]
+        },
+        "invisible_format_policy": {
+          "enum": [
+            "allow",
+            "confirm",
+            "reject"
+          ]
+        }
+      },
+      "required": [
+        "unknown_mode_multiline",
+        "allow_unbracketed_multiline",
+        "confirm_multiline_bracketed",
+        "bidi_policy",
+        "invisible_format_policy"
+      ],
+      "additionalProperties": false
+    },
+    "modes": {
+      "type": "object",
+      "properties": {
+        "bracketed_paste": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "alternate_screen": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "cursor_visible": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "focus_reporting": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "sync_output": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "mouse_x10_normal": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "mouse_button_event": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "mouse_any_event": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        },
+        "mouse_sgr": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source_offset": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/offset"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "source_offset"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bracketed_paste",
+        "alternate_screen",
+        "cursor_visible",
+        "focus_reporting",
+        "sync_output",
+        "mouse_x10_normal",
+        "mouse_button_event",
+        "mouse_any_event",
+        "mouse_sgr"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "bytes_hex": {
+              "$ref": "#/$defs/hex"
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "bytes_hex"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "c0"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "byte": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "byte"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "c1_scalar"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "codepoint": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "codepoint"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "c1_raw"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "byte": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "byte"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "esc"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "intermediates_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "final_byte": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "had_embedded_c0_or_del": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "intermediates_hex",
+            "final_byte",
+            "had_embedded_c0_or_del"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "csi"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "intermediates_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "final_byte": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "private_marker": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "params": {
+              "$ref": "#/$defs/params"
+            },
+            "had_embedded_c0_or_del": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "intermediates_hex",
+            "final_byte",
+            "private_marker",
+            "params",
+            "had_embedded_c0_or_del"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "osc"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "code": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "payload_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "terminator": {
+              "enum": [
+                "bel",
+                "st",
+                "c1_st"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "code",
+            "payload_hex",
+            "terminator"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "dcs"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "intermediates_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "final_byte": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "private_marker": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "params": {
+              "$ref": "#/$defs/params"
+            },
+            "payload_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "terminator": {
+              "enum": [
+                "st",
+                "c1_st"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "intermediates_hex",
+            "final_byte",
+            "private_marker",
+            "params",
+            "payload_hex",
+            "terminator"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "control_string"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "sos",
+                "pm",
+                "apc"
+              ]
+            },
+            "payload_hex": {
+              "$ref": "#/$defs/hex"
+            },
+            "terminator": {
+              "enum": [
+                "st",
+                "c1_st"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "payload_hex",
+            "terminator"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "mode_change"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "mode": {
+              "enum": [
+                "bracketed_paste",
+                "alternate_screen",
+                "cursor_visible",
+                "focus_reporting",
+                "sync_output",
+                "mouse_x10_normal",
+                "mouse_button_event",
+                "mouse_any_event",
+                "mouse_sgr"
+              ]
+            },
+            "previous": {
+              "$ref": "#/$defs/tri"
+            },
+            "value": {
+              "$ref": "#/$defs/tri"
+            },
+            "source": {
+              "enum": [
+                "reset",
+                "dec_private"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "mode",
+            "previous",
+            "value",
+            "source"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "diagnostic"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "code": {
+              "enum": [
+                "invalid_utf8",
+                "incomplete_utf8",
+                "incomplete_control",
+                "cancelled_control",
+                "control_overflow",
+                "param_overflow",
+                "malformed_control"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "code"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "da1",
+                "da2",
+                "da3",
+                "dsr_status",
+                "dsr_cpr",
+                "decxcpr",
+                "xtversion",
+                "kitty_keyboard_query"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "decrqm"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "private": {
+                  "type": "boolean"
+                },
+                "param": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                }
+              },
+              "required": [
+                "private",
+                "param"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "osc_color_query"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "osc_code": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                },
+                "color_index": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 65535
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "osc_code",
+                "color_index"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "osc_clipboard_query"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "selection_hex": {
+                  "$ref": "#/$defs/hex"
+                }
+              },
+              "required": [
+                "selection_hex"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "xtgettcap",
+                "decrqss"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "payload_hex": {
+                  "$ref": "#/$defs/hex"
+                }
+              },
+              "required": [
+                "payload_hex"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "query"
+            },
+            "range": {
+              "$ref": "#/$defs/range"
+            },
+            "kind": {
+              "enum": [
+                "window_ops_query"
+              ]
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "range",
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subparams": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "value",
+          "subparams"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "range": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/offset"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}

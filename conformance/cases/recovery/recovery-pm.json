@@ -1,0 +1,49 @@
+{
+  "id": "recovery-pm",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-09",
+    "DEC-16"
+  ],
+  "witness": "The middle bell is one byte of payload. The two-byte string terminator completes the event.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5e071b5c"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "control_string",
+          "range": [
+            "0",
+            "5"
+          ],
+          "kind": "pm",
+          "payload_hex": "07",
+          "terminator": "st"
+        }
+      ],
+      "offset": "5",
+      "finished": false
+    }
+  ]
+}

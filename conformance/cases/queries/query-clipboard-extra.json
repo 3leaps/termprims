@@ -1,0 +1,49 @@
+{
+  "id": "query-clipboard-extra",
+  "schema_revision": "v1",
+  "clauses": [
+    "QRY-01",
+    "DEC-17"
+  ],
+  "witness": "An extra separator after the question mark leaves a generic OSC with five payload bytes.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d35323b633b3f3b7807"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "osc",
+          "range": [
+            "0",
+            "11"
+          ],
+          "code": 52,
+          "payload_hex": "633b3f3b78",
+          "terminator": "bel"
+        }
+      ],
+      "offset": "11",
+      "finished": false
+    }
+  ]
+}

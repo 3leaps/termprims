@@ -1,0 +1,101 @@
+{
+  "id": "paste-trailing-newline-policy",
+  "schema_revision": "v1",
+  "clauses": [
+    "PST-01",
+    "PST-02",
+    "PST-04",
+    "PST-05"
+  ],
+  "witness": "A single trailing newline is execution-sensitive even though its line count is one. The range belongs to the final break only.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "assess_paste",
+        "bytes_hex": "610a",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "610a",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": false,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "decision": "confirm",
+      "reasons": [
+        "trailing_newline_unbracketed"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "trailing_newline_unbracketed"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 1,
+      "has_trailing_newline": true,
+      "proposed_content": "610a",
+      "framing": "unframed"
+    },
+    {
+      "decision": "reject",
+      "reasons": [
+        "trailing_newline_unbracketed"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "trailing_newline_unbracketed"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 1,
+      "has_trailing_newline": true,
+      "proposed_content": null,
+      "framing": "none"
+    }
+  ]
+}

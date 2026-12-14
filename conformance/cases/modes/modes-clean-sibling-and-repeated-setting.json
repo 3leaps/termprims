@@ -1,0 +1,188 @@
+{
+  "id": "modes-clean-sibling-and-repeated-setting",
+  "schema_revision": "v1",
+  "clauses": [
+    "MOD-01",
+    "MOD-03"
+  ],
+  "witness": "A subparameterized setting is ignored, a clean sibling applies, and a repeated setting still emits a change.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": true,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3f323030343a313b3230303468"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3f3230303468"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "csi",
+          "range": [
+            "0",
+            "15"
+          ],
+          "private_marker": 63,
+          "params": [
+            {
+              "value": 2004,
+              "subparams": [
+                1
+              ]
+            },
+            {
+              "value": 2004,
+              "subparams": []
+            }
+          ],
+          "intermediates_hex": "",
+          "final_byte": 104,
+          "had_embedded_c0_or_del": false
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "15"
+          ],
+          "mode": "bracketed_paste",
+          "previous": {
+            "status": "known",
+            "enabled": false
+          },
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source": "dec_private"
+        }
+      ],
+      "offset": "15",
+      "finished": false
+    },
+    {
+      "events": [
+        {
+          "type": "csi",
+          "range": [
+            "15",
+            "23"
+          ],
+          "private_marker": 63,
+          "params": [
+            {
+              "value": 2004,
+              "subparams": []
+            }
+          ],
+          "intermediates_hex": "",
+          "final_byte": 104,
+          "had_embedded_c0_or_del": false
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "15",
+            "23"
+          ],
+          "mode": "bracketed_paste",
+          "previous": {
+            "status": "known",
+            "enabled": true
+          },
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source": "dec_private"
+        }
+      ],
+      "offset": "23",
+      "finished": false,
+      "modes": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": "15"
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      }
+    }
+  ]
+}

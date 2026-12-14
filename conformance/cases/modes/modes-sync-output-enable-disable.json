@@ -1,0 +1,182 @@
+{
+  "id": "modes-sync-output-enable-disable",
+  "schema_revision": "v1",
+  "clauses": [
+    "MOD-01",
+    "MOD-03"
+  ],
+  "witness": "Synchronized output is independently observable and records the source offset of each setting.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": true,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3f3230323668"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "1b5b3f323032366c"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "csi",
+          "range": [
+            "0",
+            "8"
+          ],
+          "private_marker": 63,
+          "params": [
+            {
+              "value": 2026,
+              "subparams": []
+            }
+          ],
+          "intermediates_hex": "",
+          "final_byte": 104,
+          "had_embedded_c0_or_del": false
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "8"
+          ],
+          "mode": "sync_output",
+          "previous": {
+            "status": "known",
+            "enabled": false
+          },
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source": "dec_private"
+        }
+      ],
+      "offset": "8",
+      "finished": false
+    },
+    {
+      "events": [
+        {
+          "type": "csi",
+          "range": [
+            "8",
+            "16"
+          ],
+          "private_marker": 63,
+          "params": [
+            {
+              "value": 2026,
+              "subparams": []
+            }
+          ],
+          "intermediates_hex": "",
+          "final_byte": 108,
+          "had_embedded_c0_or_del": false
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "8",
+            "16"
+          ],
+          "mode": "sync_output",
+          "previous": {
+            "status": "known",
+            "enabled": true
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "dec_private"
+        }
+      ],
+      "offset": "16",
+      "finished": false,
+      "modes": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": null
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "8"
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": null
+        }
+      }
+    }
+  ]
+}
