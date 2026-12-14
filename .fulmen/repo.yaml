@@ -1,0 +1,19 @@
+schema: "contract:taxonomy/v0/repo-declaration.schema.json"
+class: prims
+profile: B
+profile_status: bootstrapping
+leaf: true
+category: library
+env_prefix: TERMPRIMS_
+umbrella_prefix: null
+surfaces: [library]
+bindings:
+  rust: bootstrapping
+  typescript: bootstrapping
+  go: planned
+  python: planned
+target_registries: [crates_io, npm, go_proxy, pypi]
+extensions:
+  - id: native-typescript-implementation
+    scope: typescript
+    reason: "one dependency-free browser-safe ESM package with no WebAssembly or Node globals"

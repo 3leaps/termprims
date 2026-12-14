@@ -1,0 +1,32 @@
+# Rust
+/target
+**/*.rs.bk
+*.pdb
+
+# Local release signing scratch
+/dist/
+
+# Local planning and machine guidance (convenience filter only)
+/.plans/
+/AGENTS.local.md
+
+# Secrets
+/.env
+/.env.*
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+*~
+
+# TypeScript build artifacts
+/bindings/typescript/node_modules
+/bindings/typescript/dist
