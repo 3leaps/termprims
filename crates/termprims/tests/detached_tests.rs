@@ -611,4 +611,44 @@ fn component_constructors_enforce_zero_and_ceiling_limits() {
         InboundSplitter::with_origin(0, usize::MAX).unwrap_err(),
         DetachedError::InvalidLimits
     );
+
+    // Oversized restored Kitty stack rejected by KeyboardTracker::from_state
+    let oversized = termprims::KeyboardState {
+        main_stack: KittyStack::Known {
+            entries: vec![1, 2, 3],
+            overflowed: false,
+            source_offset: None,
+        },
+        alt_stack: KittyStack::Known {
+            entries: vec![],
+            overflowed: false,
+            source_offset: None,
+        },
+        modify_other_keys: termprims::ModifyOtherKeys {
+            value: ModifyOtherKeysValue::Known(0),
+            source_offset: None,
+        },
+    };
+    assert_eq!(
+        KeyboardTracker::from_state(oversized, 2).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+}
+
+#[test]
+fn title_truncation_stops_at_first_non_fitting_scalar_or_replacement() {
+    // "€a" (3 bytes + 1 byte) at cap 2 -> empty prefix, truncated = true
+    let t_wide = termprims::extract_title("€a".as_bytes(), 10, 2);
+    assert!(t_wide.text_bytes.is_empty());
+    assert!(t_wide.truncated);
+
+    // "x€a" (1 + 3 + 1) at cap 2 -> "x", truncated = true
+    let t_prefix = termprims::extract_title("x€a".as_bytes(), 20, 2);
+    assert_eq!(t_prefix.text_bytes, b"x");
+    assert!(t_prefix.truncated);
+
+    // Invalid UTF-8 byte (3-byte U+FFFD replacement) followed by "a" at cap 2 -> empty, truncated = true
+    let t_repl = termprims::extract_title(b"\xffa", 30, 2);
+    assert!(t_repl.text_bytes.is_empty());
+    assert!(t_repl.truncated);
 }

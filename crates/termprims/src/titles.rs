@@ -31,6 +31,7 @@ pub fn extract_title(payload: &[u8], source_offset: u64, max_title_bytes: usize)
                     out.extend_from_slice(&payload[i - len..i]);
                 } else {
                     truncated = true;
+                    break;
                 }
             }
             Err(bad_len) => {
@@ -39,6 +40,7 @@ pub fn extract_title(payload: &[u8], source_offset: u64, max_title_bytes: usize)
                     out.extend_from_slice(UTF8_REPLACEMENT);
                 } else {
                     truncated = true;
+                    break;
                 }
             }
         }

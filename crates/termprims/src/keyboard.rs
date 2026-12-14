@@ -57,6 +57,18 @@ impl KeyboardTracker {
         if max_depth == 0 || max_depth > CEILING_KEYBOARD_STACK_DEPTH {
             return Err(DetachedError::InvalidLimits);
         }
+        for stack in [&state.main_stack, &state.alt_stack] {
+            if let KittyStack::Known { entries, .. } = stack {
+                if entries.len() > max_depth || entries.iter().any(|&f| f > 31) {
+                    return Err(DetachedError::InvalidLimits);
+                }
+            }
+        }
+        if let ModifyOtherKeysValue::Known(level) = state.modify_other_keys.value {
+            if level > 2 {
+                return Err(DetachedError::InvalidLimits);
+            }
+        }
         Ok(Self { max_depth, state })
     }
 
