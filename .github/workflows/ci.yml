@@ -50,7 +50,31 @@ jobs:
           components: rustfmt, clippy
 
       - name: Format, clippy, test, deps-check, spec-check
-        run: make precommit
+        run: make fmt-check clippy test-rust deps-check spec-check
+
+  conformance:
+    name: conformance (catalog + runner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install jsonschema and validate conformance catalog + runner tests
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 conformance/runner/termprims_conformance.py validate
+          python3 -m unittest conformance.runner.test_runner
 
   typescript:
     name: typescript (node ${{ matrix.node }})
