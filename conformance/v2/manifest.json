@@ -252,6 +252,46 @@
       "id": "title-viewer-limit-invalid-input-and-unregister",
       "path": "cases/titles/title-viewer-limit-invalid-input-and-unregister.json",
       "sha256": "ac9aae6aeb2bf8554231e0cd109209def8b2eab1f372871f098ac5b681c40c0d"
+    },
+    {
+      "id": "session-private-empty-slot",
+      "path": "cases/session/session-private-empty-slot.json",
+      "sha256": "f584b6d2370f4874f6d0cc88d19dc5101d15e31452f4b551dd836e1198ce991e"
+    },
+    {
+      "id": "session-private-mixed-reset",
+      "path": "cases/session/session-private-mixed-reset.json",
+      "sha256": "608b592e3eca27d306f906fcb30b616777d5b38606d4e8e413f2bb4860636584"
+    },
+    {
+      "id": "session-private-mixed-set",
+      "path": "cases/session/session-private-mixed-set.json",
+      "sha256": "867606d7b7655f868af7f760cea9e92e3ac444a2bd83634d15a655f6756d0385"
+    },
+    {
+      "id": "session-private-subparameter",
+      "path": "cases/session/session-private-subparameter.json",
+      "sha256": "406b9f3a5ed9beec8dacdfeec7acf4b101bc149d1adf25cf3152cb35a751c5bf"
+    },
+    {
+      "id": "session-private-untracked-reset",
+      "path": "cases/session/session-private-untracked-reset.json",
+      "sha256": "e829d04caa14e0d2a04e367d2057d7f503926f2c3773ee0f5c5d0f1c43b2f87d"
+    },
+    {
+      "id": "session-private-untracked-set",
+      "path": "cases/session/session-private-untracked-set.json",
+      "sha256": "b57f6fb92f10e104a0fb47ba423fa052a4813c9af5feee3cc563fd9be97a9951"
+    },
+    {
+      "id": "title-prefix-stops-at-replacement",
+      "path": "cases/titles/title-prefix-stops-at-replacement.json",
+      "sha256": "91366eb40940ea70f4fba0ef5b739909d21c633b2a763edfb460e61772c14a7f"
+    },
+    {
+      "id": "title-prefix-stops-at-wide-scalar",
+      "path": "cases/titles/title-prefix-stops-at-wide-scalar.json",
+      "sha256": "afe9247d7a4c91efa5b710e1a15d48f2ecc1ae3e2088cf7f91494adc45fa96c0"
     }
   ]
 }
