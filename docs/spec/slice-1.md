@@ -2,7 +2,7 @@
 
 # `termprims` Slice 1 Contract Specification
 
-**Contract revision:** `v1-draft-05`
+**Contract revision:** `v1-draft-06`
 **Default profile:** `unix-pty-xterm-v1`
 **Status:** Draft for architecture and security review (Step 0)
 
@@ -62,7 +62,10 @@ All operating language trees (Rust, browser-safe TypeScript ESM, and later Go an
 
 The machine-readable state transition table in [`decoder-transitions.json`](decoder-transitions.json) is normative alongside this section.
 
-- **Transition match rule (`first_match_wins`):** Within each state's transition array in `decoder-transitions.json`, rows are evaluated strictly in listed order and the **first row whose byte class AND `when` guard both match wins**. Complement classes (`any_other`, `esc_final_other`, `c1_raw_other`) match strictly the complement of all earlier rows in that state. For `osc_string`, `dcs_passthrough`, and `sos_pm_apc_string`, the two payload rows share that complement and are partitioned by their `when` guard: `any_other_within_limit` matches only when `payload_len < max_control_string_bytes` (so retaining the byte does not exceed `max_control_string_bytes`), and `any_other_exceeds_limit` matches otherwise (`payload_len >= max_control_string_bytes`, triggering `DEC-10`).
+- **Transition match rule (`first_match_wins`):** Within each state's transition array in `decoder-transitions.json`, rows are evaluated strictly in listed order and the **first row whose byte class AND `when` guard both match wins**.
+  - `any_other` matches the complement of all earlier rows in that state across `0x00..=0xFF`.
+  - Named-class complements (`c1_raw_other`, `esc_final_other`) match **only their named base class (`c1_raw` = `0x80..=0x9F`, `esc_final` = `0x30..=0x7E`) MINUS earlier matched rows** in that state — they never consume bytes outside their base class (so `0xA0..=0xBF` / `0xF5..=0xFF` in `ground` under `raw_8bit_c1`, and `0x80..=0xFF` in `escape`, always fall through to their dedicated rows).
+  - For `osc_string`, `dcs_passthrough`, and `sos_pm_apc_string`, `any_other_within_limit` and `any_other_exceeds_limit` share the complement of earlier rows and are partitioned by their `when` guard: `any_other_within_limit` matches only when `payload_len < max_control_string_bytes`, and `any_other_exceeds_limit` matches when `payload_len >= max_control_string_bytes` (`DEC-10`).
 
 ### 2.1 Profile and C1 Mode (`DEC-01`..`DEC-02`)
 
@@ -145,7 +148,7 @@ The machine-readable state transition table in [`decoder-transitions.json`](deco
 | `c0` | `range`, `byte` (integer `0..=31` or `127`) |
 | `c1_scalar` | `range`, `codepoint` (integer `128..=159`) |
 | `c1_raw` | `range`, `byte` (integer `128..=159`) |
-| `esc` | `range`, `intermediates_hex`, `final_byte` |
+| `esc` | `range`, `intermediates_hex`, `final_byte`, `had_embedded_c0_or_del` |
 | `csi` | `range`, `private_marker` (nullable byte), `params` (array of `{ value: nullable u16, subparams: Array<nullable u16> }`), `intermediates_hex`, `final_byte`, `had_embedded_c0_or_del` |
 | `osc` | `range`, `code` (nullable u16), `payload_hex`, `terminator` (`"bel"` \| `"st"` \| `"c1_st"`) |
 | `dcs` | `range`, `private_marker` (nullable byte), `params` (same slot representation as `csi`), `intermediates_hex`, `final_byte`, `payload_hex`, `terminator` (`"st"` \| `"c1_st"`) |
@@ -189,15 +192,17 @@ The machine-readable state transition table in [`decoder-transitions.json`](deco
 
 ### 3.2 Updates, Ordering, Mutual Exclusion, Gaps, and Resets (`MOD-03`..`MOD-06`)
 
-- **`MOD-03` (DECSET / DECRST processing, event ordering, and repeated settings):**
-  - `CSI ? P1 ; P2 ; ... h` (`DECSET`) and `CSI ? P1 ; P2 ; ... l` (`DECRST`) with empty intermediates emit the `csi` event **first**, followed immediately by the resulting `mode_change` event(s) in left-to-right parameter order.
-  - For each recognized parameter, the observer updates the mode's `value` to `known(true)` (`h`) or `known(false)` (`l`), sets `source_offset = Some(seq_start)`, and emits `mode_change { range: [seq_start, seq_end), mode, previous, value, source: "dec_private" }`.
+- **`MOD-03` (DECSET / DECRST eligibility, event ordering, and repeated settings):**
+  - `CSI ? P1 ; P2 ; ... h` (`DECSET`) and `CSI ? P1 ; P2 ; ... l` (`DECRST`) emit the `csi` event **first**.
+  - A `CSI ? ... h/l` sequence is eligible to update modes **only** when `intermediates_hex == ""` AND `had_embedded_c0_or_del == false`. If `had_embedded_c0_or_del == true`, no mode updates are applied.
+  - Within an eligible sequence, parameter slots are evaluated independently left-to-right. A slot is eligible **only** when `value` is non-null AND `subparams == []`; slots with `value == null` or non-empty `subparams` (e.g., `CSI ? 2004:1 h`) are ignored without preventing clean sibling slots in the same sequence from applying.
+  - For each eligible recognized parameter, the observer updates the mode's `value` to `known(true)` (`h`) or `known(false)` (`l`), sets `source_offset = Some(seq_start)`, and emits `mode_change { range: [seq_start, seq_end), mode, previous, value, source: "dec_private" }`.
   - Setting a mode to the value it already holds still updates `source_offset` to `seq_start` and still emits `mode_change` with `previous == value`.
 - **`MOD-04` (Mouse tracking mutual exclusion):** When a parameter enables one of `mouse_x10_normal` (`?1000`), `mouse_button_event` (`?1002`), or `mouse_any_event` (`?1003`), the observer emits that parameter's `mode_change` first, immediately followed by `mode_change` events (in canonical `MOD-01` table order) disabling each of the other two whose current state is not already `known(false)`, with `source: "dec_private"` and `range: [seq_start, seq_end)`.
 - **`MOD-05` (Ingestion gap):** `mark_gap()` (at the current stream offset) resets the decoder to `ground` (discarding any unfinished prefix without emitting an `incomplete_*` diagnostic) and sets every tracked mode to `unknown` with `source_offset = Some(current_offset)`.
 - **`MOD-06` (Resets):**
-  - `RIS` (`ESC c`, empty intermediates): emits the `esc` event **first**, then sets all modes in `MOD-01` to their `FreshTerminal` defaults with `source_offset = Some(seq_start)`, emitting `mode_change` events in canonical `MOD-01` table order with `source: "reset"` for every mode whose `value` changed (including `unknown -> known`).
-  - `DECSTR` (`CSI ! p`, no private marker, no params, intermediate `!`): emits the `csi` event **first**, then resets `cursor_visible = known(true)`, `focus_reporting = known(false)`, `sync_output = known(false)`, `mouse_x10_normal = known(false)`, `mouse_button_event = known(false)`, `mouse_any_event = known(false)`, and `mouse_sgr = known(false)` (leaving `bracketed_paste` and `alternate_screen` unchanged). Emits `mode_change` events in canonical `MOD-01` table order with `source: "reset"` for each reset mode whose `value` changed.
+  - `RIS` (`ESC c`, empty intermediates, `had_embedded_c0_or_del == false`): emits the `esc` event **first**, then sets all modes in `MOD-01` to their `FreshTerminal` defaults with `source_offset = Some(seq_start)`, emitting `mode_change` events in canonical `MOD-01` table order with `source: "reset"` for every mode whose `value` changed (including `unknown -> known`).
+  - `DECSTR` (`CSI ! p`, no private marker, `params == []`, intermediate `!`, `had_embedded_c0_or_del == false`): emits the `csi` event **first**, then resets `cursor_visible = known(true)`, `focus_reporting = known(false)`, `sync_output = known(false)`, `mouse_x10_normal = known(false)`, `mouse_button_event = known(false)`, `mouse_any_event = known(false)`, and `mouse_sgr = known(false)` (leaving `bracketed_paste` and `alternate_screen` unchanged). Emits `mode_change` events in canonical `MOD-01` table order with `source: "reset"` for each reset mode whose `value` changed.
 
 ---
 
@@ -305,7 +310,7 @@ In the stream observer, a recognized query emits its typed `query` event **inste
   - If `assessment.decision == "confirm"`, it returns `refusal { code: "confirmation_required", assessment, plan: null }`.
   - If `assessment.decision == "reject"`, it returns `refusal { code: "rejected", assessment, plan: null }`.
 - **`PST-07` (Admissible confirmation and mode-change invalidation):**
-  - `confirmation` (optional) carries only primitive-observable fields: `{ expected_decision, expected_framing, expected_reasons }`. Host-level bindings (writer lease, target generation, policy/mode revision numbers, and write serialization) remain outside the primitive.
+  - `confirmation` (optional) carries only primitive-observable fields: `{ expected_decision, expected_framing, expected_reasons }`. Hosts integrating `prepare_paste` **must** bind user confirmation to the exact original `bytes` alongside writer lease, target generation, policy/mode revision numbers, and write serialization, because two distinct paste payloads can share identical `(decision, framing, reasons)`. No host token or content digest is required inside the primitive itself.
   - If `assessment.decision == "reject"`: return `refusal { code: "rejected", assessment, plan: null }`.
   - If `assessment.decision == "confirm"`:
     - If `confirmation` is absent: return `refusal { code: "confirmation_required", assessment, plan: null }`.
@@ -341,7 +346,7 @@ In the stream observer, a recognized query emits its typed `query` event **inste
 - **`PRJ-05` (Suppressed spans, non-overlapping ownership, and EOF behavior):**
   - `discarded_ranges: [{ start, end, reason }]` is strictly non-overlapping and sorted in ascending `start` order. Discarded payload bytes are never copied into diagnostics.
   - **Enclosing ownership:** When a control sequence `[seq_start, seq_end)` is suppressed, the enclosing sequence owns all bytes in `[seq_start, seq_end)` as a single `discarded_ranges` entry; any embedded C0/DEL bytes inside that suppressed control sequence are neither emitted as whitespace nor reported as separate nested `discarded_ranges` entries.
-  - **Single EOF entry for overflowed/malformed control:** If an overflowed or malformed control sequence reaches EOF (`finish()`), projection records **one** `discarded_ranges` entry for `[seq_start, eof)` with the primary cause (`control_overflow`, `param_overflow`, or `malformed_control`), increments its `reason_counts` entry by 1, and sets `had_incomplete_tail = true`.
+  - **Single primary-cause entry on two-diagnostic spans (mid-stream and EOF):** Whenever an overflowed or malformed control sequence `[seq_start, end)` produces two diagnostics on the same span (`control_overflow`, `param_overflow`, or `malformed_control` followed by `incomplete_control` — whether due to a mid-stream `ESC` restart, `0x80..=0xFF` abort, or `finish()` at EOF), projection records **one** `discarded_ranges` entry for `[seq_start, end)` carrying the primary cause (`control_overflow`, `param_overflow`, or `malformed_control`) and increments its `reason_counts` entry by 1. `had_incomplete_tail = true` is set only when terminated by `finish()` (EOF).
   - **Incomplete UTF-8 at EOF:** A trailing incomplete UTF-8 span `[pending_start, eof)` at EOF emits UTF-8 `U+FFFD` (`\xEF\xBF\xBD`) when `invalid_utf8_mode == "replace"` (or 0 bytes when `"omit"`), records `{ start: pending_start, end: eof, reason: "incomplete_utf8" }` in `discarded_ranges`, increments `reason_counts["incomplete_utf8"]`, and sets `had_incomplete_tail = true`.
   - Canonical projection discard reasons:
     - `suppressed_query` (any recognized `QRY-01` query)
