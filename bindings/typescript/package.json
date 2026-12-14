@@ -1,0 +1,29 @@
+{
+  "name": "termprims",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Portable terminal byte-stream interpretation, paste policy checks, and bounded output projection (pure browser-safe TypeScript ESM, no dependencies)",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3leaps/termprims.git",
+    "directory": "bindings/typescript"
+  },
+  "keywords": ["terminal", "vt", "ansi", "paste", "sanitize", "stream"],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist/*.js", "dist/*.d.ts", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "README.md"],
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

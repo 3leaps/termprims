@@ -16,6 +16,11 @@ implementations in Rust (`crates/termprims`) and browser-safe TypeScript ESM
 conformance suite (`conformance/`). Pure Go (`CGO_ENABLED=0`) and pure Python
 (`py3-none-any`) follow on the same contract.
 
+## Specification
+
+- [Slice 1 Contract Specification](docs/spec/slice-1.md)
+- [Normative Decoder Transition Table](docs/spec/decoder-transitions.json)
+
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your
