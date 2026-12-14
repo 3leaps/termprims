@@ -84,6 +84,7 @@ jobs:
         run: |
           python3 -m pip install --quiet jsonschema
           python3 conformance/runner/termprims_conformance.py validate
+          python3 conformance/runner/termprims_conformance.py --schema-revision v2 validate
           python3 -m unittest conformance.runner.test_runner
           cargo build --example conformance_adapter
           (cd bindings/typescript && npm ci --ignore-scripts && npm run build)

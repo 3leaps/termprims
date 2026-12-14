@@ -26,6 +26,7 @@ spec-check:
 
 conformance-check:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate
+	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py --schema-revision v2 validate
 	uv run --with jsonschema python3 -m unittest conformance.runner.test_runner
 
 conformance-rust:
