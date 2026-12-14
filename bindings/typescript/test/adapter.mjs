@@ -10,6 +10,7 @@
 import {
   Observer,
   SessionRing,
+  MAX_OFFSET,
   InboundSplitter,
   TitleCoalescer,
   filterLiveHandoff,
@@ -80,10 +81,21 @@ function detached(request) {
       switch (op.op) {
         case "feed": {
           const titles = [];
+          lastUnit = undefined;
           for (const chunk of chunks()) {
-            const result = ring.feed(chunk, true);
-            for (const title of result.titles) titles.push(title);
-            if (result.units.length) lastUnit = result.units.at(-1);
+            // Keep overflow refusal atomic even when observing each live unit.
+            if (
+              attachment === undefined ||
+              BigInt(chunk.length) > MAX_OFFSET - ring.offset
+            ) {
+              for (const title of ring.feed(chunk).titles) titles.push(title);
+              continue;
+            }
+            for (const byte of chunk) {
+              const result = ring.feedByte(byte);
+              for (const title of result.titles) titles.push(title);
+              if (result.units.length) lastUnit = result.units.at(-1);
+            }
           }
           return { offset: ring.offset, titles };
         }

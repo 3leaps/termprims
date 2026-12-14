@@ -178,11 +178,19 @@ export class TitleCoalescer {
   onTitle(viewerId: string, title: TitleUpdate, nowMs: number): TitleDelivery {
     const viewer = this.viewerFor(viewerId);
     if (!validClock(nowMs)) throw new TerminalError("invalid_clock");
-    if (
-      title.text_bytes.length > this.limits.max_title_bytes ||
-      !isValidUtf8(title.text_bytes)
-    )
+    // Check and retain the same private snapshot, including for shared buffers.
+    const bytes = title.text_bytes;
+    const size = bytes.length;
+    if (size > this.limits.max_title_bytes)
       throw new TerminalError("invalid_title");
+    const text_bytes = new Uint8Array(size);
+    text_bytes.set(new Uint8Array(bytes.buffer, bytes.byteOffset, size));
+    if (!isValidUtf8(text_bytes)) throw new TerminalError("invalid_title");
+    title = {
+      text_bytes,
+      truncated: title.truncated,
+      source_offset: title.source_offset,
+    };
     this.refuseBackwardClock(viewer, nowMs);
     viewer.lastClock = nowMs;
     if (sameTitle(viewer.lastDelivered, title)) {
@@ -191,12 +199,12 @@ export class TitleCoalescer {
     }
     if (this.isDue(viewer, nowMs)) {
       const delivered = copyTitle(title);
-      viewer.lastDelivered = copyTitle(title);
+      viewer.lastDelivered = title;
       viewer.lastSent = nowMs;
       viewer.pending = null;
       return this.delivery(delivered, viewer);
     }
-    viewer.pending = copyTitle(title);
+    viewer.pending = title;
     return this.delivery(null, viewer);
   }
 

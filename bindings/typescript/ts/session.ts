@@ -188,7 +188,18 @@ export class SessionRing {
       this.tail.machine.feed(this.ring.subarray(i, i + 1));
     }
   }
-  feed(input: Uint8Array, collectUnits = false) {
+  /** Normal bulk ingest never accumulates per-unit observer state. */
+  feed(input: Uint8Array) {
+    const { offset, titles } = this.ingest(input, false);
+    return { offset, titles };
+  }
+  /** At a live boundary, one byte can complete multiple units via lookahead. */
+  feedByte(byte: number) {
+    if (!Number.isInteger(byte) || byte < 0 || byte > 255)
+      throw new RangeError("Expected a byte");
+    return this.ingest(Uint8Array.of(byte), true);
+  }
+  private ingest(input: Uint8Array, collectUnits: boolean) {
     if (BigInt(input.length) > MAX_OFFSET - this.offset)
       throw new OffsetOverflow(this.offset, input.length);
     this.units = collectUnits ? [] : null;

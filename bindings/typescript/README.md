@@ -67,7 +67,7 @@ const session = new SessionRing({
 const encode = (s: string) => new TextEncoder().encode(s);
 session.feed(encode("hello\x1b[6"));
 const view = session.snapshot(1n, 0n, size);
-const { units } = session.feed(encode("n"), true);
+const { units } = session.feedByte(0x6e);
 const handoff = filterLiveHandoff(units[0]!, encode("\x1b[6n"), view.attach_offset);
 // view.replay_bytes contains "hello". The split query is suppressed.
 ```
@@ -75,8 +75,8 @@ const handoff = filterLiveHandoff(units[0]!, encode("\x1b[6n"), view.attach_offs
 Check continuity, repaint reasons and the selected interval before applying
 replay and reconciliation. A snapshot cannot reconstruct a screen. Call
 `resize(cols, rows)` at the input position of each resize and `markGap()`
-after lost input. Collect complete units with `feed(chunk, true)` only when
-needed. Supply their exact original spans to the handoff filter. Pass null
+after lost input. Use `feedByte(byte)` at the handoff to observe completed units
+without accumulating a whole chunk of mode snapshots. Supply their exact original spans to the handoff filter. Pass null
 when those bytes are unavailable, including after eviction.
 
 Title extraction runs during ingestion. Register each viewer with its own

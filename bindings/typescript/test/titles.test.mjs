@@ -146,3 +146,32 @@ test("overflow-safe deadlines stay null while pending work is retained", () => {
     next_due_ms: null,
   });
 });
+
+test("title validation, delivery and deduplication use one private snapshot", () => {
+  const c = new TitleCoalescer();
+  c.registerViewer("v", 1);
+  const source = new Uint8Array(new SharedArrayBuffer(1));
+  source[0] = 65;
+  let reads = 0;
+  const title = {
+    get text_bytes() {
+      reads++;
+      return reads === 1 ? source : Uint8Array.of(255);
+    },
+    source_offset: 0n,
+    truncated: false,
+  };
+  const delivered = c.onTitle("v", title, 0).delivered;
+  assert.equal(reads, 1);
+  source[0] = 255;
+  assert.deepEqual(delivered.text_bytes, Uint8Array.of(65));
+  delivered.text_bytes[0] = 66;
+  assert.equal(
+    c.onTitle(
+      "v",
+      { text_bytes: Uint8Array.of(65), source_offset: 1n, truncated: false },
+      1,
+    ).delivered,
+    null,
+  );
+});

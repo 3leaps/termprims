@@ -84,7 +84,7 @@ test("a split pre-attach query is suppressed once, live text still passes", () =
   const ring = new SessionRing(opts);
   ring.feed(bytes("\x1b[6"));
   const snapshot = snap(ring);
-  const { units } = ring.feed(bytes("nZ"), true);
+  const units = [...ring.feedByte(110).units, ...ring.feedByte(90).units];
   const query = filterLiveHandoff(
     units[0],
     bytes("\x1b[6n"),
@@ -116,7 +116,8 @@ test("offset exhaustion is atomic with an unfinished mode change", () => {
 
 test("snapshots and handoff results cannot mutate retained state", () => {
   const ring = new SessionRing(opts);
-  const { units } = ring.feed(bytes("\x1b[>3u"), true);
+  ring.feed(bytes("\x1b[>3"));
+  const { units } = ring.feedByte(117);
   const s = snap(ring);
   units[0].after.keyboard.main_stack.entries.push(4);
   s.keyboard_at_end.main_stack.entries.length = 0;
@@ -162,4 +163,16 @@ test("lookahead identifies the real high-water mark during pending input", () =>
     { start: 0n, end: 2n, reason: "invalid_utf8" },
   ]);
   assert.deepEqual(s.replay_bytes, bytes("�"));
+});
+
+test("live handoff reports both lookahead units with bounded output", () => {
+  const ring = new SessionRing(opts);
+  assert.equal("units" in ring.feed(new Uint8Array(20000).fill(65)), false);
+  ring.feed(Uint8Array.of(0xe2));
+  const { units } = ring.feedByte(65);
+  assert.deepEqual(
+    units.map((u) => u.token.type),
+    ["diagnostic", "text"],
+  );
+  assert.throws(() => ring.feedByte(256), RangeError);
 });
