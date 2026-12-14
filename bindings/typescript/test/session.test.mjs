@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SessionRing, filterLiveHandoff, MAX_OFFSET } from "../dist/index.js";
+import {
+  SessionRing,
+  filterLiveHandoff,
+  MAX_OFFSET,
+  InboundSplitter,
+  TitleCoalescer,
+} from "../dist/index.js";
 const dims = { cols: 80, rows: 24 };
 const bytes = (s) => new TextEncoder().encode(s);
 const opts = {
@@ -175,4 +181,60 @@ test("live handoff reports both lookahead units with bounded output", () => {
     ["diagnostic", "text"],
   );
   assert.throws(() => ring.feedByte(256), RangeError);
+});
+
+test("each detached component validates its own limits", () => {
+  for (const detached_limits of [
+    { max_keyboard_stack_depth: 0 },
+    { max_keyboard_stack_depth: 65 },
+    { max_title_bytes: 4097 },
+    { max_viewers: 0 },
+    { max_inbound_paste_bytes: 16777217 },
+  ]) {
+    assert.throws(() => new SessionRing({ ...opts, detached_limits }), {
+      code: "invalid_limits",
+    });
+    assert.throws(() => new InboundSplitter({ detached_limits }), {
+      code: "invalid_limits",
+    });
+    assert.throws(() => new TitleCoalescer(detached_limits), {
+      code: "invalid_limits",
+    });
+  }
+});
+
+test("unknown or dirty private mode slots repaint without losing clean siblings", () => {
+  for (const parameters of ["1005", "25;1005", "25;2004:1", "25;", ""]) {
+    const ring = new SessionRing(opts);
+    const raw = bytes("\x1b[?" + parameters + "l");
+    ring.feed(raw.subarray(0, -1));
+    const attach = snap(ring).attach_offset;
+    const [unit] = ring.feedByte(108).units;
+    const view = snap(ring);
+    const handoff = filterLiveHandoff(unit, raw, attach);
+    assert.deepEqual(view.reason_counts, { suppressed_control: 1 });
+    assert.equal(handoff.discarded_range.reason, "suppressed_control");
+    for (const result of [view, handoff]) {
+      assert.deepEqual(result.repaint_reasons, ["unsupported_state_change"]);
+      assert.deepEqual(
+        result.reconciliation_bytes,
+        bytes(parameters.startsWith("25;") ? "\x1b[?25l" : ""),
+      );
+    }
+  }
+});
+
+test("mixed alternate screen activation keeps canonical repaint order", () => {
+  const ring = new SessionRing(opts);
+  const raw = bytes("\x1b[?1049;1005h");
+  ring.feed(raw.subarray(0, -1));
+  const attach = snap(ring).attach_offset;
+  const [unit] = ring.feedByte(104).units;
+  for (const result of [snap(ring), filterLiveHandoff(unit, raw, attach)]) {
+    assert.deepEqual(result.repaint_reasons, [
+      "alternate_screen",
+      "unsupported_state_change",
+    ]);
+    assert.deepEqual(result.reconciliation_bytes, bytes("\x1b[?1049h"));
+  }
 });

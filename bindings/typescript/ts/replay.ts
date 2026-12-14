@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import { Machine } from "./machine.js";
 import { type StreamOptions, type Token } from "./model.js";
-import { updateModes, type ModeChange, type Modes } from "./modes.js";
+import {
+  allTracked,
+  updateModes,
+  type ModeChange,
+  type Modes,
+} from "./modes.js";
 import { type Keyboard, updateKeyboard, reconcile } from "./keyboard.js";
 import {
   reasonFor,
@@ -124,7 +129,16 @@ export function replayReason(
   policy: ReplayPolicy,
 ): ReplayReason | null {
   const { token: t, embedded, tracked } = unit;
-  if (tracked) return "suppressed_mode_change";
+  if (tracked) {
+    if (
+      t.type === "csi" &&
+      t.private_marker === 63 &&
+      (t.final_byte === 104 || t.final_byte === 108) &&
+      !allTracked(t)
+    )
+      return "suppressed_control";
+    return "suppressed_mode_change";
+  }
   let reason: ReplayReason | null = reasonFor(t, embedded, {
     strip_bidi: policy.strip_bidi ?? true,
   });
@@ -181,15 +195,14 @@ export function filterLiveHandoff(
   result.suppressed = true;
   if (reason === "invalid_utf8" && policy.invalid_utf8_mode !== "omit")
     result.emit_bytes = Uint8Array.of(239, 191, 189);
-  if (reason === "suppressed_mode_change") {
+  if (unit.tracked) {
     const rec = reconcile(unit.before, unit.after);
     result.reconciliation_bytes = rec.bytes;
     if (unit.activatedAlternate)
       result.repaint_reasons.push("alternate_screen");
-    if (rec.unsupported)
+    if (rec.unsupported || reason === "suppressed_control")
       result.repaint_reasons.push("unsupported_state_change");
-  }
-  if (reason === "suppressed_control")
+  } else if (reason === "suppressed_control")
     result.repaint_reasons.push("unsupported_state_change");
   result.repaint_required = result.repaint_reasons.length > 0;
   return result;

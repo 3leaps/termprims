@@ -42,6 +42,20 @@ const parameters: Partial<Record<number, Mode>> = {
   1006: "mouse_sgr",
 };
 
+/** Replay requires the whole DECSET/DECRST to be understood, even though
+ * the observer applies each eligible parameter independently. */
+export function allTracked(event: Csi): boolean {
+  return (
+    event.params.length > 0 &&
+    event.params.every(
+      ({ value, subparams }) =>
+        value !== null &&
+        subparams.length === 0 &&
+        parameters[value] !== undefined,
+    )
+  );
+}
+
 export function initialModes(
   fresh: boolean,
   source_offset: bigint | null = null,
