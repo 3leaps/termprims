@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use crate::detached_types::{
-    validate_clock, DetachedError, TitleDelivery, TitleUpdate, MAX_VIEWER_ID_BYTES,
+    validate_clock, DetachedError, TitleDelivery, TitleUpdate, CEILING_TITLE_BYTES,
+    CEILING_VIEWERS, MAX_VIEWER_ID_BYTES,
 };
 use crate::paste::{decode_utf8_step, is_bidi_override};
 use crate::types::MAX_SAFE_CAPACITY;
@@ -81,7 +82,11 @@ pub struct TitleCoalescer {
 
 impl TitleCoalescer {
     pub fn new(max_viewers: usize, max_title_bytes: usize) -> Result<Self, DetachedError> {
-        if max_viewers == 0 || max_title_bytes == 0 {
+        if max_viewers == 0
+            || max_viewers > CEILING_VIEWERS
+            || max_title_bytes == 0
+            || max_title_bytes > CEILING_TITLE_BYTES
+        {
             return Err(DetachedError::InvalidLimits);
         }
         Ok(Self {

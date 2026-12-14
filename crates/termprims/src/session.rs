@@ -93,7 +93,7 @@ impl SessionRing {
         let observer =
             StreamObserver::with_origin(initial_offset, c1_mode, knowledge, true, limits)
                 .map_err(|_| DetachedError::InvalidLimits)?;
-        let keyboard = KeyboardTracker::new(knowledge, detached_limits.max_keyboard_stack_depth);
+        let keyboard = KeyboardTracker::new(knowledge, detached_limits.max_keyboard_stack_depth)?;
 
         let mut checkpoints = VecDeque::new();
         checkpoints.push_back(Checkpoint {
@@ -253,14 +253,15 @@ impl SessionRing {
                 true,
                 self.limits,
             ) {
-                let kb = KeyboardTracker::from_state(
+                if let Ok(kb) = KeyboardTracker::from_state(
                     cp.keyboard,
                     self.detached_limits.max_keyboard_stack_depth,
-                );
-                self.evict_stepper = Some(EvictStepper {
-                    observer: obs,
-                    keyboard: kb,
-                });
+                ) {
+                    self.evict_stepper = Some(EvictStepper {
+                        observer: obs,
+                        keyboard: kb,
+                    });
+                }
             }
         }
         self.earliest_retained += 1;
@@ -690,7 +691,8 @@ impl SessionRing {
         let mut kb = KeyboardTracker::from_state(
             base.keyboard.clone(),
             self.detached_limits.max_keyboard_stack_depth,
-        );
+        )
+        .ok()?;
         let bytes = self.ring_slice(base.offset, hwm);
         for &b in &bytes {
             let pos = obs.offset();
@@ -920,11 +922,24 @@ pub fn filter_live_handoff(
                     suppressed: true,
                 }
             } else {
+                let (recon, _) = build_reconciliation_bytes(
+                    &unit.pre_modes,
+                    &unit.post_modes,
+                    &unit.pre_keyboard,
+                    &unit.post_keyboard,
+                );
+                let mut repaint_reasons = Vec::new();
+                if unit.post_modes.alternate_screen.value == TriState::Known(true)
+                    && unit.pre_modes.alternate_screen.value != TriState::Known(true)
+                {
+                    repaint_reasons.push(RepaintReason::AlternateScreen);
+                }
+                repaint_reasons.push(RepaintReason::UnsupportedStateChange);
                 HandoffResult {
                     emit_bytes: Vec::new(),
-                    reconciliation_bytes: Vec::new(),
+                    reconciliation_bytes: recon,
                     repaint_required: true,
-                    repaint_reasons: vec![RepaintReason::UnsupportedStateChange],
+                    repaint_reasons,
                     discarded_range: Some(ReplayDiscardedRange {
                         start: range.start,
                         end: range.end,
@@ -974,11 +989,24 @@ pub fn filter_live_handoff(
                     suppressed: true,
                 }
             } else {
+                let (recon, _) = build_reconciliation_bytes(
+                    &unit.pre_modes,
+                    &unit.post_modes,
+                    &unit.pre_keyboard,
+                    &unit.post_keyboard,
+                );
+                let mut repaint_reasons = Vec::new();
+                if unit.post_modes.alternate_screen.value == TriState::Known(true)
+                    && unit.pre_modes.alternate_screen.value != TriState::Known(true)
+                {
+                    repaint_reasons.push(RepaintReason::AlternateScreen);
+                }
+                repaint_reasons.push(RepaintReason::UnsupportedStateChange);
                 HandoffResult {
                     emit_bytes: Vec::new(),
-                    reconciliation_bytes: Vec::new(),
+                    reconciliation_bytes: recon,
                     repaint_required: true,
-                    repaint_reasons: vec![RepaintReason::UnsupportedStateChange],
+                    repaint_reasons,
                     discarded_range: Some(ReplayDiscardedRange {
                         start: range.start,
                         end: range.end,
@@ -1132,10 +1160,19 @@ fn is_tracked_mode_or_kbd_csi(
     if had_embedded_c0_or_del {
         return false;
     }
-    // DECSET / DECRST
+    // DECSET / DECRST: only when non-empty and every slot is a clean tracked mode.
     if private_marker == Some(b'?') && intermediates.is_empty() && matches!(final_byte, b'h' | b'l')
     {
-        return true;
+        return !params.is_empty()
+            && params.iter().all(|slot| {
+                slot.subparams.is_empty()
+                    && matches!(
+                        slot.value,
+                        Some(
+                            2004 | 1049 | 1047 | 47 | 25 | 1004 | 2026 | 1000 | 1002 | 1003 | 1006
+                        )
+                    )
+            });
     }
     // DECSTR
     if private_marker.is_none() && params.is_empty() && intermediates == b"!" && final_byte == b'p'

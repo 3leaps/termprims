@@ -2,7 +2,10 @@
 
 //! Per-screen Kitty keyboard flag stacks and `modifyOtherKeys` (`KBD-01`..`KBD-02`).
 
-use crate::detached_types::{KeyboardState, KittyStack, ModifyOtherKeys, ModifyOtherKeysValue};
+use crate::detached_types::{
+    DetachedError, KeyboardState, KittyStack, ModifyOtherKeys, ModifyOtherKeysValue,
+    CEILING_KEYBOARD_STACK_DEPTH,
+};
 use crate::types::{Event, InitialKnowledge, ModeState, ParamSlot, TriState};
 
 /// Tracks per-screen Kitty keyboard stacks and `modifyOtherKeys`.
@@ -13,7 +16,10 @@ pub struct KeyboardTracker {
 }
 
 impl KeyboardTracker {
-    pub fn new(knowledge: InitialKnowledge, max_depth: usize) -> Self {
+    pub fn new(knowledge: InitialKnowledge, max_depth: usize) -> Result<Self, DetachedError> {
+        if max_depth == 0 || max_depth > CEILING_KEYBOARD_STACK_DEPTH {
+            return Err(DetachedError::InvalidLimits);
+        }
         let state = match knowledge {
             InitialKnowledge::FreshTerminal => KeyboardState {
                 main_stack: KittyStack::Known {
@@ -44,11 +50,14 @@ impl KeyboardTracker {
                 },
             },
         };
-        Self { max_depth, state }
+        Ok(Self { max_depth, state })
     }
 
-    pub fn from_state(state: KeyboardState, max_depth: usize) -> Self {
-        Self { max_depth, state }
+    pub fn from_state(state: KeyboardState, max_depth: usize) -> Result<Self, DetachedError> {
+        if max_depth == 0 || max_depth > CEILING_KEYBOARD_STACK_DEPTH {
+            return Err(DetachedError::InvalidLimits);
+        }
+        Ok(Self { max_depth, state })
     }
 
     pub fn state(&self) -> &KeyboardState {

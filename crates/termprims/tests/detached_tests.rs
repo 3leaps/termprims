@@ -106,7 +106,8 @@ fn session_ring_chunk_partition_and_eviction_match_reference() {
         let mut ref_kb = KeyboardTracker::new(
             InitialKnowledge::FreshTerminal,
             dlimits.max_keyboard_stack_depth,
-        );
+        )
+        .unwrap();
         let evs = ref_obs.feed(&stream).unwrap();
         for ev in &evs {
             ref_kb.apply_event(ev, &ref_obs.modes());
@@ -298,7 +299,7 @@ fn keyboard_tracker_overflow_underflow_and_resets() {
         Limits::default(),
     )
     .unwrap();
-    let mut kb = KeyboardTracker::new(InitialKnowledge::FreshTerminal, 2);
+    let mut kb = KeyboardTracker::new(InitialKnowledge::FreshTerminal, 2).unwrap();
 
     for chunk in [
         &b"\x1b[>1u"[..],
@@ -486,4 +487,128 @@ fn inbound_splitter_byte_by_byte_and_overflow() {
     assert_eq!(small.offset(), MAX_OFFSET - 3);
     small.finish();
     assert_eq!(small.feed(b"a"), Err(DetachedError::StreamFinished));
+}
+
+#[test]
+fn untracked_and_mixed_decset_set_suppressed_control_and_unsupported_state_change() {
+    let dims = Dimensions::new(80, 24).unwrap();
+    let policy = default_policy();
+
+    // 1. Wholly untracked DECSET (?1005h) in snapshot replay
+    let mut ring = SessionRing::new(
+        1,
+        0,
+        C1Mode::Utf8Only,
+        InitialKnowledge::FreshTerminal,
+        Some(dims),
+        Limits::default(),
+        DetachedLimits::default(),
+    )
+    .unwrap();
+    ring.feed(b"hello\x1b[?1005hworld").unwrap();
+    let snap = ring.snapshot(1, 0, dims, policy).unwrap();
+    assert_eq!(snap.replay_bytes, b"helloworld");
+    assert!(snap.reconciliation_bytes.is_empty());
+    assert!(snap.repaint_required);
+    assert_eq!(
+        snap.repaint_reasons,
+        vec![RepaintReason::UnsupportedStateChange]
+    );
+    assert_eq!(snap.discarded_ranges.len(), 1);
+    assert_eq!(
+        snap.discarded_ranges[0].reason,
+        termprims::ReplayDiscardReason::SuppressedControl
+    );
+
+    // 2. Mixed tracked + untracked DECSET (?25;1005h) in snapshot replay (LateAttach so ?25h reconciles)
+    let mut ring2 = SessionRing::new(
+        1,
+        0,
+        C1Mode::Utf8Only,
+        InitialKnowledge::LateAttach,
+        Some(dims),
+        Limits::default(),
+        DetachedLimits::default(),
+    )
+    .unwrap();
+    ring2.feed(b"X\x1b[?25;1005hY").unwrap();
+    let snap2 = ring2.snapshot(1, 0, dims, policy).unwrap();
+    assert_eq!(snap2.replay_bytes, b"XY");
+    assert_eq!(snap2.reconciliation_bytes, b"\x1b[?25h\x1b[?2026l");
+    assert!(snap2.repaint_required);
+    assert_eq!(
+        snap2.repaint_reasons,
+        vec![RepaintReason::UnsupportedStateChange]
+    );
+    assert_eq!(snap2.discarded_ranges.len(), 1);
+    assert_eq!(
+        snap2.discarded_ranges[0].reason,
+        termprims::ReplayDiscardReason::SuppressedControl
+    );
+
+    // 3. Mixed tracked + untracked DECSET (?25;1005h) straddling attach_offset in live handoff (SNP-02)
+    let mut ring3 = SessionRing::new(
+        1,
+        0,
+        C1Mode::Utf8Only,
+        InitialKnowledge::LateAttach,
+        Some(dims),
+        Limits::default(),
+        DetachedLimits::default(),
+    )
+    .unwrap();
+    ring3.feed(b"\x1b[?25;").unwrap();
+    let snap3 = ring3.snapshot(1, 0, dims, policy).unwrap();
+    ring3.feed(b"1005h").unwrap();
+    let unit = ring3.last_completed_unit().unwrap();
+    let handoff = filter_live_handoff(unit, Some(b"\x1b[?25;1005h"), snap3.attach_offset, policy);
+    assert!(handoff.emit_bytes.is_empty());
+    assert_eq!(handoff.reconciliation_bytes, b"\x1b[?25h\x1b[?2026l");
+    assert!(handoff.repaint_required);
+    assert_eq!(
+        handoff.repaint_reasons,
+        vec![RepaintReason::UnsupportedStateChange]
+    );
+    assert_eq!(
+        handoff.discarded_range.unwrap().reason,
+        termprims::ReplayDiscardReason::SuppressedControl
+    );
+}
+
+#[test]
+fn component_constructors_enforce_zero_and_ceiling_limits() {
+    assert_eq!(
+        TitleCoalescer::new(0, 16).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+    assert_eq!(
+        TitleCoalescer::new(usize::MAX, 16).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+    assert_eq!(
+        TitleCoalescer::new(1, 0).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+    assert_eq!(
+        TitleCoalescer::new(1, usize::MAX).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+
+    assert_eq!(
+        KeyboardTracker::new(InitialKnowledge::FreshTerminal, 0).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+    assert_eq!(
+        KeyboardTracker::new(InitialKnowledge::FreshTerminal, usize::MAX).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+
+    assert_eq!(
+        InboundSplitter::with_origin(0, 0).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
+    assert_eq!(
+        InboundSplitter::with_origin(0, usize::MAX).unwrap_err(),
+        DetachedError::InvalidLimits
+    );
 }
