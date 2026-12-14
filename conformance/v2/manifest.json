@@ -1,0 +1,257 @@
+{
+  "schema_revision": "v2",
+  "contract_revision": "v2-draft-05",
+  "bootstrap_empty": false,
+  "cases": [
+    {
+      "id": "boundary-dedup",
+      "path": "cases/boundaries/boundary-dedup.json",
+      "sha256": "428d82140cf77a47de8aed7c2d2d59dc0cb42555bb8f5f1046c9a28a2182be2a"
+    },
+    {
+      "id": "boundary-domains",
+      "path": "cases/boundaries/boundary-domains.json",
+      "sha256": "296787a8116e25db98412e73a324de0260552053ef81b59be57623d1ef3529fc"
+    },
+    {
+      "id": "boundary-inbound-offset",
+      "path": "cases/boundaries/boundary-inbound-offset.json",
+      "sha256": "36d512af2e7ddc99de233568239bcb5fd2d25f8149e3e0747739a9ea663a228d"
+    },
+    {
+      "id": "boundary-inbound-restart",
+      "path": "cases/boundaries/boundary-inbound-restart.json",
+      "sha256": "b177951e1ea1dc9a199aae83414c40e2c88232d6d85fca6dcb3f8376aa00c3be"
+    },
+    {
+      "id": "boundary-viewer-id",
+      "path": "cases/boundaries/boundary-viewer-id.json",
+      "sha256": "8ed733274381e54b15358b3e97bfe419ec420c6d325bd2cbe21e6be5f78f5c0e"
+    },
+    {
+      "id": "boundary-viewers",
+      "path": "cases/boundaries/boundary-viewers.json",
+      "sha256": "88b9c3e2b3916f2e293c47595197fa434bbbde99de0e9aa9ed983d275ff724e9"
+    },
+    {
+      "id": "inbound-cap-overflow-recovers-at-end",
+      "path": "cases/inbound/inbound-cap-overflow-recovers-at-end.json",
+      "sha256": "e43a28106d10e016403d0c0bb827973344441f7249d6c17653d751898db16e66"
+    },
+    {
+      "id": "inbound-eof-prefix-crosses-cap",
+      "path": "cases/inbound/inbound-eof-prefix-crosses-cap.json",
+      "sha256": "e33202a6e39f3fc5a2e2bff25022ac1f9a41b13fa7c00f9700c72b244e291ce3"
+    },
+    {
+      "id": "inbound-eof-with-prefix-and-idempotence",
+      "path": "cases/inbound/inbound-eof-with-prefix-and-idempotence.json",
+      "sha256": "12c30e42668d03d45297770b45678c492b3340cdea575102ec2f3980d41e4780"
+    },
+    {
+      "id": "inbound-longest-suffix-and-unmatched-end",
+      "path": "cases/inbound/inbound-longest-suffix-and-unmatched-end.json",
+      "sha256": "a7ff36b77d47d3ef9fda813207d665ca59dfcf3c7ad620e65b7a0339be69aa14"
+    },
+    {
+      "id": "inbound-nested-start-is-payload",
+      "path": "cases/inbound/inbound-nested-start-is-payload.json",
+      "sha256": "0172d612ab04d06d22c5f7132099bb835f7ff45e2e02885f4ce97b24d19c7e77"
+    },
+    {
+      "id": "inbound-split-start-payload-and-end",
+      "path": "cases/inbound/inbound-split-start-payload-and-end.json",
+      "sha256": "8da7b17e29548560e02881c77db42dd79d463be5c121e5dafdafc353dddb7acb"
+    },
+    {
+      "id": "keyboard-decstr-resets-active-screen",
+      "path": "cases/keyboard/keyboard-decstr-resets-active-screen.json",
+      "sha256": "26b6be3108154e81f4df3ed2ab78dfc0666b35605d3f4195115f9a0cd356f510"
+    },
+    {
+      "id": "keyboard-gap-makes-state-unknown",
+      "path": "cases/keyboard/keyboard-gap-makes-state-unknown.json",
+      "sha256": "cafa2378e823f31034328eea44cfc6e9ba390cf1924d243d40cd8830f86e167e"
+    },
+    {
+      "id": "keyboard-main-push-set-pop",
+      "path": "cases/keyboard/keyboard-main-push-set-pop.json",
+      "sha256": "e840aa1bd360802eafa86ca079b6b933f94f69c147c3f10bd2b98c3f6a3e0436"
+    },
+    {
+      "id": "keyboard-modify-other-keys-reconciliation",
+      "path": "cases/keyboard/keyboard-modify-other-keys-reconciliation.json",
+      "sha256": "920705b56f10b920edb477ee52ed44800c9ae2f44c6fa47bbc929079db40050e"
+    },
+    {
+      "id": "keyboard-overflowed-stack-skips-reconciliation",
+      "path": "cases/keyboard/keyboard-overflowed-stack-skips-reconciliation.json",
+      "sha256": "ad82eb1064684672284483329e012a8c61e3b88c35144750b91a8b9426b4b5e4"
+    },
+    {
+      "id": "keyboard-ris-restores-both-stacks",
+      "path": "cases/keyboard/keyboard-ris-restores-both-stacks.json",
+      "sha256": "73eb73d3c81ce80ad8725a4c90204efb76b848a2ae1d1f734903101757af9066"
+    },
+    {
+      "id": "keyboard-screen-switching-and-reconciliation",
+      "path": "cases/keyboard/keyboard-screen-switching-and-reconciliation.json",
+      "sha256": "2ac45cf60d69372ce8d69e38cc8f3de9dc14b97bbd6cf05a27d2c4fdf3e952a4"
+    },
+    {
+      "id": "keyboard-stack-overflow-then-underflow",
+      "path": "cases/keyboard/keyboard-stack-overflow-then-underflow.json",
+      "sha256": "cb80dbaabd6411f9d1a2c8199364bb06b7224bce0296eb75d31ccecbc510a9f0"
+    },
+    {
+      "id": "session-alternate-alias",
+      "path": "cases/session/session-alternate-alias.json",
+      "sha256": "2aa285ee4bdc21a63c6b943e1a5fd6b3fba5c691b2b125894e4e5daa3462b220"
+    },
+    {
+      "id": "session-anchor",
+      "path": "cases/session/session-anchor.json",
+      "sha256": "617afa2f3dc4dfb322c3057d9cf757ada2d4cdcb6f12e78b23951dcb83be8df1"
+    },
+    {
+      "id": "session-cursor-inside",
+      "path": "cases/session/session-cursor-inside.json",
+      "sha256": "c2f9c33cbadf70703a595af59bd08850badb3a558469f48ee664dc8ca72be8ec"
+    },
+    {
+      "id": "session-display-handoff",
+      "path": "cases/session/session-display-handoff.json",
+      "sha256": "5d59228a98c38fa682f38f3310032d28174ca91fa5e512f78f5dd944c4446505"
+    },
+    {
+      "id": "session-display",
+      "path": "cases/session/session-display.json",
+      "sha256": "d85f7894fcb5c9e6201f28c5c946610fb6c24b1041682b5d2e72473393564e9b"
+    },
+    {
+      "id": "session-effects",
+      "path": "cases/session/session-effects.json",
+      "sha256": "c61da76863e23902a583d156695dc79d1e2eced39a4b46b20967df7d5761a679"
+    },
+    {
+      "id": "session-empty",
+      "path": "cases/session/session-empty.json",
+      "sha256": "068b9253790340319b217a3cdfcc0a37474492227f5441957500809adc1fd958"
+    },
+    {
+      "id": "session-gap-barrier",
+      "path": "cases/session/session-gap-barrier.json",
+      "sha256": "9ac837a66419c010fbdc52096ad02f008e40c1728974d254475478b9db9982b3"
+    },
+    {
+      "id": "session-gap-replace",
+      "path": "cases/session/session-gap-replace.json",
+      "sha256": "567dcf6599d3b51d21fc4212e7036728b2c037be79fbc9861fd27220e06146a8"
+    },
+    {
+      "id": "session-gap-size-priority",
+      "path": "cases/session/session-gap-size-priority.json",
+      "sha256": "540424867d561eebb16e66eca880e3b4cb512319541322695961677b8e966c60"
+    },
+    {
+      "id": "session-invalid-limits",
+      "path": "cases/session/session-invalid-limits.json",
+      "sha256": "a69bfaa1bad87438dd7e261537c14af91106ff98d48a028e6d82792a1d964444"
+    },
+    {
+      "id": "session-lookahead",
+      "path": "cases/session/session-lookahead.json",
+      "sha256": "2f89dd825c8712c79c8e91290e11b83dbbf51f8fe36cc4bef2db339aaa9bdc06"
+    },
+    {
+      "id": "session-lost-handoff",
+      "path": "cases/session/session-lost-handoff.json",
+      "sha256": "dcfc0212e05564a2ffa7a8cc3c922ea62a30aebc3c9615c5b840213df4f4edd7"
+    },
+    {
+      "id": "session-mode-handoff",
+      "path": "cases/session/session-mode-handoff.json",
+      "sha256": "3a899eb02554a23beb44a8d07895b8ddb7f3482aa087b533101aa233f2be4d37"
+    },
+    {
+      "id": "session-overflow",
+      "path": "cases/session/session-overflow.json",
+      "sha256": "baedf11421576ced1cfde94f6455a299ac563f4bbbb2f2f3b299cfa7894fa10f"
+    },
+    {
+      "id": "session-pending-eviction",
+      "path": "cases/session/session-pending-eviction.json",
+      "sha256": "1587eff18a9866b4ee95f7b68d4e66dd990a06dcc915a990d423e031985db6ab"
+    },
+    {
+      "id": "session-policy",
+      "path": "cases/session/session-policy.json",
+      "sha256": "fb7d4532eda55a7bbe21f727098aa2bef78628335809aaea487d368c0f768fbe"
+    },
+    {
+      "id": "session-query-handoff",
+      "path": "cases/session/session-query-handoff.json",
+      "sha256": "f0d9c970ebf4937bcc333ed2c11a19e240fcc0179c231ba1caf1e91643341cfd"
+    },
+    {
+      "id": "session-resize-floor",
+      "path": "cases/session/session-resize-floor.json",
+      "sha256": "374ab7375cf0e6856a1fa022aaa070758066732baa81865a36e4d07d422dff88"
+    },
+    {
+      "id": "session-resize-tie",
+      "path": "cases/session/session-resize-tie.json",
+      "sha256": "ea2baa72d59b14eda59472f79fe4961c15beb881a8c457d947e9a25a824df486"
+    },
+    {
+      "id": "session-sync",
+      "path": "cases/session/session-sync.json",
+      "sha256": "22e741e77b9f16feafb7c43fb8dce6c82268cbabf2c61836383406abebca8cf2"
+    },
+    {
+      "id": "session-title-handoff",
+      "path": "cases/session/session-title-handoff.json",
+      "sha256": "af89d939d7508934a035831252ece5d73bc98d67d4d6db76660a5aeb58895900"
+    },
+    {
+      "id": "session-transient-alt",
+      "path": "cases/session/session-transient-alt.json",
+      "sha256": "73e15f73af26cbd102d235e85def1f5d7020a7963b1f0cbb2a1a8c7606b05652"
+    },
+    {
+      "id": "session-unknown-size",
+      "path": "cases/session/session-unknown-size.json",
+      "sha256": "6f63d178241945c7af390f56bda59de49d7942ea38c06882ca91709ceaa82319"
+    },
+    {
+      "id": "session-wide-wrap",
+      "path": "cases/session/session-wide-wrap.json",
+      "sha256": "4415cd7149fb8471f99a6f74074dac73803757cb78e3ebd0e9017306a0cd4b8e"
+    },
+    {
+      "id": "title-clock-refusal-and-unrepresentable-deadline",
+      "path": "cases/titles/title-clock-refusal-and-unrepresentable-deadline.json",
+      "sha256": "e22a7fada515a3e023540a145d97817b52d6bdd3485ded6dc79a571e5cdb4674"
+    },
+    {
+      "id": "title-coalesces-deduplicates-and-ticks-at-boundary",
+      "path": "cases/titles/title-coalesces-deduplicates-and-ticks-at-boundary.json",
+      "sha256": "3b84a252e8e4d6dcb51310e7566b0813af2e4a5ed2b38be40564b7e45556305e"
+    },
+    {
+      "id": "title-sanitizes-controls-bidi-c1-and-invalid",
+      "path": "cases/titles/title-sanitizes-controls-bidi-c1-and-invalid.json",
+      "sha256": "b50bcc7ef0548d658bcdf535ec1fdf310229827e1721d86cdf47512389a00625"
+    },
+    {
+      "id": "title-truncates-at-utf8-scalar-boundary",
+      "path": "cases/titles/title-truncates-at-utf8-scalar-boundary.json",
+      "sha256": "ebc515c14070ad74360284cc4d57577effce5af42e192b4a64d98d78b2eab4b8"
+    },
+    {
+      "id": "title-viewer-limit-invalid-input-and-unregister",
+      "path": "cases/titles/title-viewer-limit-invalid-input-and-unregister.json",
+      "sha256": "ac9aae6aeb2bf8554231e0cd109209def8b2eab1f372871f098ac5b681c40c0d"
+    }
+  ]
+}

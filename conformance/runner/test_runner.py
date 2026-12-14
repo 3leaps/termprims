@@ -47,6 +47,16 @@ class NormalisationTests(unittest.TestCase):
         ]
         self.assertEqual(runner.normalise_events(events), events)
 
+    def test_merges_adjacent_keystrokes_without_utf8(self) -> None:
+        events = [
+            {"type": "keystrokes", "range": ["0", "1"], "bytes_hex": "ff"},
+            {"type": "keystrokes", "range": ["1", "3"], "bytes_hex": "1b5b"},
+        ]
+        self.assertEqual(
+            runner.normalise_events(events),
+            [{"type": "keystrokes", "range": ["0", "3"], "bytes_hex": "ff1b5b"}],
+        )
+
     def test_first_difference_names_path(self) -> None:
         difference = runner.first_difference({"events": [{"type": "text"}]}, {"events": [{"type": "c0"}]})
         self.assertIsNotNone(difference)
@@ -67,6 +77,66 @@ class PartitionTests(unittest.TestCase):
         expected = [{"error": {"code": "offset_overflow"}}]
         variants = list(runner.partition_variants(request, expected))
         self.assertEqual([name for name, _variant in variants], ["unsplit"])
+
+    def test_partitions_inbound_feed_but_not_other_v2_operations(self) -> None:
+        request = {
+            "ops": [
+                {"op": "inbound_feed", "bytes_hex": "1b5b"},
+                {"op": "snapshot", "requested_cursor": "0"},
+            ]
+        }
+        variants = dict(runner.partition_variants(request, []))
+        self.assertEqual(set(variants), {"unsplit", "inbound_feed-0-cut-1"})
+        self.assertEqual(variants["inbound_feed-0-cut-1"]["ops"][0]["chunks_hex"], ["1b", "5b"])
+        self.assertNotIn("chunks_hex", variants["inbound_feed-0-cut-1"]["ops"][1])
+
+
+class Slice2Tests(unittest.TestCase):
+    def test_constructor_error_codes_remain_revision_specific(self) -> None:
+        with self.assertRaisesRegex(runner.ValidationError, "constructor error"):
+            runner.validate_observations(
+                {"contract_revision": "v1-draft-07", "ops": []},
+                [{"error": {"code": "invalid_dimensions"}}],
+            )
+        runner.validate_observations(
+            {"contract_revision": "v2-draft-05", "ops": []},
+            [{"error": {"code": "invalid_dimensions"}}],
+        )
+
+    def test_v2_requires_feed_result_shape(self) -> None:
+        request = {"contract_revision": "v2-draft-05", "ops": [{"op": "feed", "bytes_hex": "61"}]}
+        with self.assertRaisesRegex(runner.ValidationError, "offset and titles"):
+            runner.validate_observations(request, [{"ok": True}])
+
+    def test_v2_accepts_arbitrary_closed_non_feed_result(self) -> None:
+        request = {"contract_revision": "v2-draft-05", "ops": [{"op": "snapshot"}]}
+        runner.validate_observations(request, [{"continuity": "complete"}])
+
+    def test_v2_non_feed_operations_retain_required_success_fields(self) -> None:
+        requirements = {
+            "keyboard": "main_stack",
+            "tick": "delivered",
+            "on_title": "delivered",
+            "filter_live_handoff": "suppressed",
+            "resize": "ok",
+        }
+        for operation, field in requirements.items():
+            with self.subTest(operation=operation):
+                request = {"contract_revision": "v2-draft-05", "ops": [{"op": operation}]}
+                runner.validate_observations(request, [{field: True}])
+
+    def test_v2_keystrokes_have_byte_exact_ranges(self) -> None:
+        request = {"contract_revision": "v2-draft-05", "ops": [{"op": "inbound_feed", "bytes_hex": "ff"}]}
+        runner.validate_observations(
+            request,
+            [{"inbound_offset": "1", "events": [{"type": "keystrokes", "range": ["0", "1"], "bytes_hex": "ff"}], "finished": False}],
+        )
+
+    def test_v2_root_is_selected_only_by_explicit_revision(self) -> None:
+        v1 = type("Args", (), {"schema_revision": "v1", "conformance_root": None})()
+        v2 = type("Args", (), {"schema_revision": "v2", "conformance_root": None})()
+        self.assertEqual(runner.selected_conformance_root(v1), runner.DEFAULT_CONFORMANCE_ROOT)
+        self.assertEqual(runner.selected_conformance_root(v2), runner.DEFAULT_CONFORMANCE_ROOT / "v2")
 
 
 class CatalogPathTests(unittest.TestCase):

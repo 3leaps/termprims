@@ -1,0 +1,105 @@
+{
+  "id": "boundary-dedup",
+  "schema_revision": "v2",
+  "clauses": [
+    "TTL-02"
+  ],
+  "witness": "Repeating the delivered title at a new source position cancels the pending change. No title remains for the due tick.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "register_viewer",
+        "viewer_id": "A",
+        "min_interval_ms": 5
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "A",
+        "title": {
+          "text_bytes": "41",
+          "source_offset": "0",
+          "truncated": false
+        },
+        "now_ms": 0
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "A",
+        "title": {
+          "text_bytes": "42",
+          "source_offset": "6",
+          "truncated": false
+        },
+        "now_ms": 1
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "A",
+        "title": {
+          "text_bytes": "41",
+          "source_offset": "12",
+          "truncated": false
+        },
+        "now_ms": 2
+      },
+      {
+        "op": "tick",
+        "viewer_id": "A",
+        "now_ms": 5
+      }
+    ]
+  },
+  "expected": [
+    {
+      "ok": true
+    },
+    {
+      "delivered": {
+        "text_bytes": "41",
+        "source_offset": "0",
+        "truncated": false
+      },
+      "next_due_ms": null
+    },
+    {
+      "delivered": null,
+      "next_due_ms": 5
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+{
+  "id": "title-coalesces-deduplicates-and-ticks-at-boundary",
+  "schema_revision": "v2",
+  "clauses": [
+    "DLIM-02",
+    "TTL-02"
+  ],
+  "witness": "A viewer receives its first title immediately. A consecutive duplicate ignores source offset and clears a pending different title. A later title waits until the inclusive deadline and tick releases it.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "register_viewer",
+        "viewer_id": "v",
+        "min_interval_ms": 10
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "41",
+          "truncated": false,
+          "source_offset": "10"
+        },
+        "now_ms": 0
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "42",
+          "truncated": false,
+          "source_offset": "20"
+        },
+        "now_ms": 1
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "41",
+          "truncated": false,
+          "source_offset": "99"
+        },
+        "now_ms": 2
+      },
+      {
+        "op": "on_title",
+        "viewer_id": "v",
+        "title": {
+          "text_bytes": "43",
+          "truncated": false,
+          "source_offset": "30"
+        },
+        "now_ms": 9
+      },
+      {
+        "op": "tick",
+        "viewer_id": "v",
+        "now_ms": 10
+      }
+    ]
+  },
+  "expected": [
+    {
+      "ok": true
+    },
+    {
+      "delivered": {
+        "text_bytes": "41",
+        "truncated": false,
+        "source_offset": "10"
+      },
+      "next_due_ms": null
+    },
+    {
+      "delivered": null,
+      "next_due_ms": 10
+    },
+    {
+      "delivered": null,
+      "next_due_ms": null
+    },
+    {
+      "delivered": null,
+      "next_due_ms": 10
+    },
+    {
+      "delivered": {
+        "text_bytes": "43",
+        "truncated": false,
+        "source_offset": "30"
+      },
+      "next_due_ms": null
+    }
+  ]
+}

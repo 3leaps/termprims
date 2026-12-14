@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -25,8 +26,10 @@ from typing import Any
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-CONFORMANCE_ROOT = REPOSITORY_ROOT / "conformance"
+DEFAULT_CONFORMANCE_ROOT = REPOSITORY_ROOT / "conformance"
+CONFORMANCE_ROOT = DEFAULT_CONFORMANCE_ROOT
 SCHEMA_ROOT = CONFORMANCE_ROOT / "schema" / "v1"
+ACTIVE_SCHEMA_REVISION = "v1"
 
 
 class RunnerError(Exception):
@@ -56,6 +59,29 @@ class ComparisonError(RunnerError):
         super().__init__(
             f"first difference at {difference.path}: expected "
             f"{render_value(difference.expected)}, got {render_value(difference.actual)}"
+        )
+
+
+@contextmanager
+def active_layout(conformance_root: Path, schema_revision: str) -> Iterable[None]:
+    """Select one isolated catalog layout for a command or validation pass."""
+
+    global CONFORMANCE_ROOT, SCHEMA_ROOT, ACTIVE_SCHEMA_REVISION
+    previous_root, previous_schema_root, previous_revision = (
+        CONFORMANCE_ROOT,
+        SCHEMA_ROOT,
+        ACTIVE_SCHEMA_REVISION,
+    )
+    CONFORMANCE_ROOT = conformance_root.resolve()
+    SCHEMA_ROOT = CONFORMANCE_ROOT / "schema" / schema_revision
+    ACTIVE_SCHEMA_REVISION = schema_revision
+    try:
+        yield
+    finally:
+        CONFORMANCE_ROOT, SCHEMA_ROOT, ACTIVE_SCHEMA_REVISION = (
+            previous_root,
+            previous_schema_root,
+            previous_revision,
         )
 
 
@@ -162,14 +188,13 @@ class Catalog:
     paths: dict[str, Path]
 
 
-def validate_catalog(conformance_root: Path = CONFORMANCE_ROOT) -> Catalog:
+def validate_catalog(
+    conformance_root: Path = DEFAULT_CONFORMANCE_ROOT,
+    schema_revision: str = "v1",
+) -> Catalog:
     """Load and validate the catalog before any adapter is invoked."""
 
-    global CONFORMANCE_ROOT, SCHEMA_ROOT
-    original_root, original_schema = CONFORMANCE_ROOT, SCHEMA_ROOT
-    try:
-        CONFORMANCE_ROOT = conformance_root.resolve()
-        SCHEMA_ROOT = CONFORMANCE_ROOT / "schema" / "v1"
+    with active_layout(conformance_root, schema_revision):
         manifest_path = CONFORMANCE_ROOT / "manifest.json"
         manifest = require_object(read_json(manifest_path), str(manifest_path))
         schema_validate(manifest, "manifest.json")
@@ -233,8 +258,6 @@ def validate_catalog(conformance_root: Path = CONFORMANCE_ROOT) -> Catalog:
         if missing:
             raise ValidationError(f"manifest files absent from catalog: {', '.join(sorted(str(p) for p in missing))}")
         return Catalog(manifest=manifest, cases=cases, paths=paths)
-    finally:
-        CONFORMANCE_ROOT, SCHEMA_ROOT = original_root, original_schema
 
 
 def validate_observations(request: Mapping[str, Any], observations: list[Any]) -> None:
@@ -243,8 +266,18 @@ def validate_observations(request: Mapping[str, Any], observations: list[Any]) -
     if len(observations) != max(1, len(ops)):
         raise ValidationError("expected one observation per logical operation")
     if not ops:
-        if observations[0].get("error", {}).get("code") not in {"invalid_limits", "invalid_origin"}:
+        result = require_object(observations[0], "constructor observation")
+        code = result.get("error", {}).get("code")
+        allowed_constructor_errors = (
+            {"invalid_limits", "invalid_origin", "invalid_dimensions"}
+            if request.get("contract_revision") == "v2-draft-05"
+            else {"invalid_limits", "invalid_origin"}
+        )
+        if code not in allowed_constructor_errors:
             raise ValidationError("empty script requires a constructor error")
+        return
+    if request.get("contract_revision") == "v2-draft-05":
+        validate_v2_observations(ops, observations)
         return
     for op, result in zip(ops, observations, strict=True):
         kind = op["op"]
@@ -272,14 +305,59 @@ def validate_observations(request: Mapping[str, Any], observations: list[Any]) -
                     raise ValidationError("text event splits a UTF-8 scalar") from error
 
 
-def _same_text_metadata(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
+def validate_v2_observations(ops: Sequence[Any], observations: Sequence[Any]) -> None:
+    """Keep runner invariants narrow where Slice 2 schemas own exact detail."""
+
+    for op, raw_result in zip(ops, observations, strict=True):
+        operation = require_object(op, "operation")
+        result = require_object(raw_result, f"{operation.get('op')} observation")
+        kind = operation.get("op")
+        if "error" in result:
+            continue
+        if kind == "feed":
+            if not {"offset", "titles"}.issubset(result):
+                raise ValidationError("feed observation requires offset and titles")
+        elif kind in {"inbound_feed", "inbound_finish"}:
+            if not {"inbound_offset", "events", "finished"}.issubset(result):
+                raise ValidationError(f"{kind} observation requires inbound_offset, events, and finished")
+            for event in result["events"]:
+                validate_keystroke_event(event)
+        else:
+            required = {
+                "snapshot": "continuity",
+                "keyboard": "main_stack",
+                "tick": "delivered",
+                "on_title": "delivered",
+                "filter_live_handoff": "suppressed",
+            }.get(kind, "ok")
+            if required not in result:
+                raise ValidationError(f"{kind} observation requires {required}")
+
+
+def validate_keystroke_event(raw_event: Any) -> None:
+    event = require_object(raw_event, "inbound event")
+    if event.get("type") != "keystrokes":
+        return
+    event_range = event.get("range")
+    if not isinstance(event_range, list) or len(event_range) != 2:
+        raise ValidationError("keystrokes event requires a two-item range")
+    try:
+        start, end = map(int, event_range)
+        payload = bytes.fromhex(require_string(event.get("bytes_hex"), "keystrokes bytes_hex"))
+    except (TypeError, ValueError) as error:
+        raise ValidationError("invalid keystrokes event") from error
+    if not payload or end < start or end >= 2**64 or end - start != len(payload):
+        raise ValidationError("keystrokes byte length differs from source interval")
+
+
+def _same_byte_event_metadata(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
     excluded = {"range", "bytes_hex"}
     return ({key: value for key, value in left.items() if key not in excluded} ==
             {key: value for key, value in right.items() if key not in excluded})
 
 
 def normalise_events(events: Sequence[Any]) -> list[Any]:
-    """Merge only adjacent text records in one logical observation."""
+    """Merge adjacent byte events only within one logical observation."""
 
     result: list[Any] = []
     for event in events:
@@ -290,9 +368,9 @@ def normalise_events(events: Sequence[Any]) -> list[Any]:
         if (
             result
             and isinstance(result[-1], dict)
-            and result[-1].get("type") == "text"
-            and current.get("type") == "text"
-            and _same_text_metadata(result[-1], current)
+            and result[-1].get("type") in {"text", "keystrokes"}
+            and current.get("type") == result[-1].get("type")
+            and _same_byte_event_metadata(result[-1], current)
         ):
             previous_range, current_range = result[-1].get("range"), current.get("range")
             if (
@@ -373,7 +451,7 @@ def partition_variants(request: Mapping[str, Any], expected: Any) -> Iterable[tu
     feed_indices = [
         index for index, operation in enumerate(operations)
         if isinstance(operation, dict)
-        and operation.get("op") == "feed"
+        and operation.get("op") in {"feed", "inbound_feed"}
         and isinstance(operation.get("bytes_hex"), str)
     ]
     all_bytewise = copy.deepcopy(base)
@@ -389,7 +467,7 @@ def partition_variants(request: Mapping[str, Any], expected: Any) -> Iterable[tu
             variant = copy.deepcopy(base)
             variant["ops"][index].pop("bytes_hex")
             variant["ops"][index]["chunks_hex"] = [payload[:cut], payload[cut:]]
-            yield from yield_once(f"feed-{index}-cut-{cut // 2}", variant)
+            yield from yield_once(f"{operations[index]['op']}-{index}-cut-{cut // 2}", variant)
     if has_bytewise_split:
         yield from yield_once("all-bytewise", all_bytewise)
 
@@ -473,42 +551,62 @@ def check_case(case: Mapping[str, Any], adapter_name: str, adapter_argv: Sequenc
     return runs
 
 
+def selected_conformance_root(arguments: argparse.Namespace) -> Path:
+    if arguments.conformance_root is not None:
+        return Path(arguments.conformance_root)
+    if arguments.schema_revision == "v1":
+        return DEFAULT_CONFORMANCE_ROOT
+    return DEFAULT_CONFORMANCE_ROOT / arguments.schema_revision
+
+
 def command_validate(arguments: argparse.Namespace) -> int:
-    catalog = validate_catalog(Path(arguments.conformance_root))
-    print(f"validated {len(catalog.cases)} case(s) against {catalog.manifest['contract_revision']}")
+    root = selected_conformance_root(arguments)
+    with active_layout(root, arguments.schema_revision):
+        catalog = validate_catalog(root, arguments.schema_revision)
+        print(f"validated {len(catalog.cases)} case(s) against {catalog.manifest['contract_revision']}")
     return 0
 
 
 def command_invoke(arguments: argparse.Namespace) -> int:
-    request = require_object(strict_json_loads(sys.stdin.read(), "stdin"), "request")
-    schema_validate(request, "request.json")
-    _name, argv = parse_adapter(arguments.adapter)
-    observations = invoke_adapter(argv, request, arguments.timeout)
-    print(json.dumps(observations, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    root = selected_conformance_root(arguments)
+    with active_layout(root, arguments.schema_revision):
+        request = require_object(strict_json_loads(sys.stdin.read(), "stdin"), "request")
+        schema_validate(request, "request.json")
+        _name, argv = parse_adapter(arguments.adapter)
+        observations = invoke_adapter(argv, request, arguments.timeout)
+        print(json.dumps(observations, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     return 0
 
 
 def command_check(arguments: argparse.Namespace) -> int:
-    catalog = validate_catalog(Path(arguments.conformance_root))
-    selected_ids = arguments.case or sorted(catalog.cases)
-    unknown = [case_id for case_id in selected_ids if case_id not in catalog.cases]
-    if unknown:
-        raise ValidationError(f"unknown case id(s): {', '.join(unknown)}")
-    adapters = [parse_adapter(specification) for specification in arguments.adapter]
-    runs = 0
-    for case_id in selected_ids:
-        for name, argv in adapters:
-            runs += check_case(catalog.cases[case_id], name, argv, arguments.timeout)
-    print(f"checked {len(selected_ids)} case(s), {len(adapters)} adapter(s), {runs} invocation(s)")
+    root = selected_conformance_root(arguments)
+    with active_layout(root, arguments.schema_revision):
+        catalog = validate_catalog(root, arguments.schema_revision)
+        selected_ids = arguments.case or sorted(catalog.cases)
+        unknown = [case_id for case_id in selected_ids if case_id not in catalog.cases]
+        if unknown:
+            raise ValidationError(f"unknown case id(s): {', '.join(unknown)}")
+        adapters = [parse_adapter(specification) for specification in arguments.adapter]
+        runs = 0
+        for case_id in selected_ids:
+            for name, argv in adapters:
+                runs += check_case(catalog.cases[case_id], name, argv, arguments.timeout)
+        print(f"checked {len(selected_ids)} case(s), {len(adapters)} adapter(s), {runs} invocation(s)")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--schema-revision",
+        choices=("v1", "v2"),
+        default="v1",
+        help="catalog and schema revision to use, default: v1",
+    )
+    parser.add_argument(
         "--conformance-root",
-        default=str(CONFORMANCE_ROOT),
-        help="directory containing manifest.json and schema/",
+        default=None,
+        help="directory containing manifest.json and schema/, overriding the revision default",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     validate = subparsers.add_parser("validate", help="validate catalog and exact manifest coverage")

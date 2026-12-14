@@ -1,0 +1,68 @@
+{
+  "id": "inbound-eof-prefix-crosses-cap",
+  "schema_revision": "v2",
+  "clauses": [
+    "INB-02"
+  ],
+  "witness": "An incomplete marker prefix buffered inside a frame is included in EOF capacity accounting even though it was not yet committed to payload.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 4
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "inbound_feed",
+        "bytes_hex": "1b5b3230307e61621b5b32"
+      },
+      {
+        "op": "inbound_finish"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "inbound_offset": "11",
+      "events": [],
+      "finished": false
+    },
+    {
+      "inbound_offset": "11",
+      "events": [
+        {
+          "type": "incomplete_paste",
+          "range": [
+            "0",
+            "11"
+          ],
+          "overflowed": true
+        }
+      ],
+      "finished": true
+    }
+  ]
+}

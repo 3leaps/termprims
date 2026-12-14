@@ -1,0 +1,86 @@
+{
+  "id": "inbound-longest-suffix-and-unmatched-end",
+  "schema_revision": "v2",
+  "clauses": [
+    "INB-02"
+  ],
+  "witness": "A doubled ESC preserves the second ESC as the longest marker prefix, emits only the first as keystrokes, then accepts a clean start marker. An end marker outside a frame remains observable as unmatched.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v2-draft-05",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "inbound_initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "detached_limits": {
+      "ring_capacity_bytes": 65536,
+      "max_checkpoints": 256,
+      "max_resizes": 256,
+      "max_viewers": 64,
+      "max_title_bytes": 256,
+      "max_keyboard_stack_depth": 16,
+      "max_inbound_paste_bytes": 1048576
+    },
+    "generation": "1",
+    "initial_dimensions": {
+      "cols": 80,
+      "rows": 24
+    },
+    "ops": [
+      {
+        "op": "inbound_feed",
+        "bytes_hex": "1b1b5b3230307e781b5b3230317e"
+      },
+      {
+        "op": "inbound_feed",
+        "bytes_hex": "1b5b3230317e"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "inbound_offset": "14",
+      "events": [
+        {
+          "type": "keystrokes",
+          "range": [
+            "0",
+            "1"
+          ],
+          "bytes_hex": "1b"
+        },
+        {
+          "type": "bracketed_paste",
+          "range": [
+            "1",
+            "14"
+          ],
+          "payload_hex": "78",
+          "had_nested_start": false
+        }
+      ],
+      "finished": false
+    },
+    {
+      "inbound_offset": "20",
+      "events": [
+        {
+          "type": "unmatched_paste_end",
+          "range": [
+            "14",
+            "20"
+          ]
+        }
+      ],
+      "finished": false
+    }
+  ]
+}

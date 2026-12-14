@@ -21,7 +21,9 @@ The adapter process handles one request and exits. A test launcher may wrap a
 browser-safe TypeScript function, but process I/O belongs only in that launcher.
 `chunks_hex` replaces `bytes_hex` when the runner asks an adapter to carry out
 one logical `feed` through several physical input calls. The response still has
-one observation for that logical operation.
+one observation for that logical operation. Slice 2 applies the same protocol
+to `inbound_feed`. It can merge adjacent `keystrokes` events with contiguous
+source ranges, even when their bytes are not valid UTF-8.
 
 ## Commands
 
@@ -30,6 +32,8 @@ It is tooling only. Use `uv` without changing a language package dependency:
 
 ```sh
 uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate
+uv run --with jsonschema python3 conformance/runner/termprims_conformance.py \
+  --schema-revision v2 validate
 uv run --with jsonschema python3 conformance/runner/termprims_conformance.py invoke \
   --adapter 'rust=path/to/rust-adapter' < request.json
 uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
@@ -37,6 +41,11 @@ uv run --with jsonschema python3 conformance/runner/termprims_conformance.py che
   --adapter 'typescript=path/to/typescript-adapter'
 uv run --with jsonschema python3 -m unittest conformance.runner.test_runner
 ```
+
+`--schema-revision` must appear before `validate`, `invoke`, or `check`. It
+defaults to `v1`, preserving the original catalog at `conformance/`. `v2`
+selects `conformance/v2/`, including its separate manifest and schemas. An
+explicit `--conformance-root` overrides the selected default location.
 
 `check` validates every catalog file and its SHA-256 before it starts any
 adapter. It rejects duplicate JSON keys, missing or unlisted case files,
