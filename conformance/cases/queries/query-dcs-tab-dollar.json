@@ -1,0 +1,81 @@
+{
+  "id": "query-dcs-tab-dollar",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-06",
+    "DEC-09",
+    "DEC-16",
+    "QRY-01",
+    "PRJ-05"
+  ],
+  "witness": "TAB emits one C0 event. The embedded header byte precludes query classification. The enclosing eight-byte DCS owns the entire discard.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b50240971411b5c"
+      },
+      {
+        "op": "project_plain_text",
+        "bytes_hex": "1b50240971411b5c"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "c0",
+          "range": [
+            "3",
+            "4"
+          ],
+          "byte": 9
+        },
+        {
+          "type": "dcs",
+          "range": [
+            "0",
+            "8"
+          ],
+          "private_marker": null,
+          "params": [],
+          "intermediates_hex": "24",
+          "final_byte": 113,
+          "payload_hex": "41",
+          "terminator": "st"
+        }
+      ],
+      "offset": "8",
+      "finished": false
+    },
+    {
+      "output_bytes": "",
+      "discarded_ranges": [
+        {
+          "start": "0",
+          "end": "8",
+          "reason": "suppressed_control"
+        }
+      ],
+      "reason_counts": {
+        "suppressed_control": 1
+      },
+      "had_incomplete_tail": false
+    }
+  ]
+}
