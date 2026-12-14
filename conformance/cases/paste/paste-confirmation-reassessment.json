@@ -1,0 +1,205 @@
+{
+  "id": "paste-confirmation-reassessment",
+  "schema_revision": "v1",
+  "clauses": [
+    "PST-06",
+    "PST-07",
+    "PST-08"
+  ],
+  "witness": "Preparation reassesses current mode. A preview is recorded first, a matching confirmation admits one unframed plan, a changed framing refuses as mode_changed, and a changed reason refuses as confirmation_stale.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "assess_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "prepare_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        },
+        "confirmation": {
+          "expected_decision": "confirm",
+          "expected_framing": "unframed",
+          "expected_reasons": [
+            "multiline_unbracketed"
+          ]
+        }
+      },
+      {
+        "op": "prepare_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": true
+          }
+        },
+        "confirmation": {
+          "expected_decision": "confirm",
+          "expected_framing": "unframed",
+          "expected_reasons": [
+            "multiline_unbracketed"
+          ]
+        }
+      },
+      {
+        "op": "prepare_paste",
+        "bytes_hex": "610a62",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": true
+          }
+        },
+        "confirmation": {
+          "expected_decision": "allow",
+          "expected_framing": "bracketed",
+          "expected_reasons": [
+            "multiline_unbracketed"
+          ]
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "decision": "confirm",
+      "reasons": [
+        "multiline_unbracketed"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "multiline_unbracketed"
+        }
+      ],
+      "line_count": 2,
+      "line_break_count": 1,
+      "has_trailing_newline": false,
+      "proposed_content": "610a62",
+      "framing": "unframed"
+    },
+    {
+      "assessment": {
+        "decision": "confirm",
+        "reasons": [
+          "multiline_unbracketed"
+        ],
+        "affected_ranges": [
+          {
+            "start": "1",
+            "end": "2",
+            "reason": "multiline_unbracketed"
+          }
+        ],
+        "line_count": 2,
+        "line_break_count": 1,
+        "has_trailing_newline": false,
+        "proposed_content": "610a62",
+        "framing": "unframed"
+      },
+      "plan": {
+        "bytes": "610a62",
+        "framing": "unframed"
+      }
+    },
+    {
+      "assessment": {
+        "decision": "allow",
+        "reasons": [
+          "multiline_bracketed"
+        ],
+        "affected_ranges": [
+          {
+            "start": "1",
+            "end": "2",
+            "reason": "multiline_bracketed"
+          }
+        ],
+        "line_count": 2,
+        "line_break_count": 1,
+        "has_trailing_newline": false,
+        "proposed_content": "610a62",
+        "framing": "bracketed"
+      },
+      "plan": null,
+      "code": "mode_changed"
+    },
+    {
+      "assessment": {
+        "decision": "allow",
+        "reasons": [
+          "multiline_bracketed"
+        ],
+        "affected_ranges": [
+          {
+            "start": "1",
+            "end": "2",
+            "reason": "multiline_bracketed"
+          }
+        ],
+        "line_count": 2,
+        "line_break_count": 1,
+        "has_trailing_newline": false,
+        "proposed_content": "610a62",
+        "framing": "bracketed"
+      },
+      "plan": null,
+      "code": "confirmation_stale"
+    }
+  ]
+}

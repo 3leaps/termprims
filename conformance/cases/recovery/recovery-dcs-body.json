@@ -1,0 +1,52 @@
+{
+  "id": "recovery-dcs-body",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-09",
+    "DEC-16"
+  ],
+  "witness": "An unadorned DCS q has no query intermediate. BEL belongs to the payload.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5071071b5c"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "dcs",
+          "range": [
+            "0",
+            "6"
+          ],
+          "private_marker": null,
+          "params": [],
+          "intermediates_hex": "",
+          "final_byte": 113,
+          "payload_hex": "07",
+          "terminator": "st"
+        }
+      ],
+      "offset": "6",
+      "finished": false
+    }
+  ]
+}

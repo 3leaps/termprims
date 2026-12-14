@@ -1,0 +1,47 @@
+{
+  "id": "recovery-cancel",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-07",
+    "DEC-09"
+  ],
+  "witness": "SUB following pending ESC cancels the entire OSC, including both final bytes.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d323b781b1a"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "7"
+          ],
+          "code": "cancelled_control"
+        }
+      ],
+      "offset": "7",
+      "finished": false
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "decoder-control-string-overflow",
+  "schema_revision": "v1",
+  "clauses": [
+    "LIM-01",
+    "DEC-10",
+    "DEC-11"
+  ],
+  "witness": "An oversized OSC stays in discard until BEL and yields one overflow diagnostic rather than an OSC event.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 2,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d61626307"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "6"
+          ],
+          "code": "control_overflow"
+        }
+      ],
+      "offset": "6",
+      "finished": false
+    }
+  ]
+}

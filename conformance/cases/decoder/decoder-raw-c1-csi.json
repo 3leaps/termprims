@@ -1,0 +1,57 @@
+{
+  "id": "decoder-raw-c1-csi",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-02",
+    "DEC-16",
+    "DEC-17"
+  ],
+  "witness": "A raw CSI introducer is recognized only when raw 8-bit C1 is explicitly requested.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "raw_8bit_c1",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "9b316d"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "csi",
+          "range": [
+            "0",
+            "3"
+          ],
+          "private_marker": null,
+          "params": [
+            {
+              "value": 1,
+              "subparams": []
+            }
+          ],
+          "intermediates_hex": "",
+          "final_byte": 109,
+          "had_embedded_c0_or_del": false
+        }
+      ],
+      "offset": "3",
+      "finished": false
+    }
+  ]
+}

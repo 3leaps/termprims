@@ -1,0 +1,258 @@
+{
+  "id": "modes-ris-restores-late-attach",
+  "schema_revision": "v1",
+  "clauses": [
+    "MOD-02",
+    "MOD-06"
+  ],
+  "witness": "RIS from late attachment emits the ESC token then the full canonical reset series.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "LateAttach",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": true,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b63"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "esc",
+          "range": [
+            "0",
+            "2"
+          ],
+          "intermediates_hex": "",
+          "final_byte": 99,
+          "had_embedded_c0_or_del": false
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "bracketed_paste",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "alternate_screen",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "cursor_visible",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "focus_reporting",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "sync_output",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "mouse_x10_normal",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "mouse_button_event",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "mouse_any_event",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        },
+        {
+          "type": "mode_change",
+          "range": [
+            "0",
+            "2"
+          ],
+          "mode": "mouse_sgr",
+          "previous": {
+            "status": "unknown"
+          },
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source": "reset"
+        }
+      ],
+      "offset": "2",
+      "finished": false,
+      "modes": {
+        "bracketed_paste": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "alternate_screen": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "cursor_visible": {
+          "value": {
+            "status": "known",
+            "enabled": true
+          },
+          "source_offset": "0"
+        },
+        "focus_reporting": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "sync_output": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "mouse_x10_normal": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "mouse_button_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "mouse_any_event": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        },
+        "mouse_sgr": {
+          "value": {
+            "status": "known",
+            "enabled": false
+          },
+          "source_offset": "0"
+        }
+      }
+    }
+  ]
+}

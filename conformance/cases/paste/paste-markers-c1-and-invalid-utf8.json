@@ -1,0 +1,210 @@
+{
+  "id": "paste-markers-c1-and-invalid-utf8",
+  "schema_revision": "v1",
+  "clauses": [
+    "PST-04",
+    "PST-05"
+  ],
+  "witness": "Marker recognition is UTF-8 aware and exclusive. The cases distinguish ESC, raw C1, encoded C1, and an ordinary malformed UTF-8 span followed by raw C1.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "assess_paste",
+        "bytes_hex": "1b5b3230307e",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "9b3230307e",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "c29b3230307e",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "c280",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      },
+      {
+        "op": "assess_paste",
+        "bytes_hex": "61f580",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "decision": "reject",
+      "reasons": [
+        "embedded_bracketed_paste_marker"
+      ],
+      "affected_ranges": [
+        {
+          "start": "0",
+          "end": "6",
+          "reason": "embedded_bracketed_paste_marker"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    },
+    {
+      "decision": "reject",
+      "reasons": [
+        "embedded_bracketed_paste_marker"
+      ],
+      "affected_ranges": [
+        {
+          "start": "0",
+          "end": "5",
+          "reason": "embedded_bracketed_paste_marker"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    },
+    {
+      "decision": "reject",
+      "reasons": [
+        "embedded_bracketed_paste_marker"
+      ],
+      "affected_ranges": [
+        {
+          "start": "0",
+          "end": "6",
+          "reason": "embedded_bracketed_paste_marker"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    },
+    {
+      "decision": "reject",
+      "reasons": [
+        "forbidden_c1_control"
+      ],
+      "affected_ranges": [
+        {
+          "start": "0",
+          "end": "2",
+          "reason": "forbidden_c1_control"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    },
+    {
+      "decision": "reject",
+      "reasons": [
+        "invalid_utf8",
+        "forbidden_c1_control"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "invalid_utf8"
+        },
+        {
+          "start": "2",
+          "end": "3",
+          "reason": "forbidden_c1_control"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    }
+  ]
+}

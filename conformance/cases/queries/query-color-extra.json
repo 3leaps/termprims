@@ -1,0 +1,49 @@
+{
+  "id": "query-color-extra",
+  "schema_revision": "v1",
+  "clauses": [
+    "QRY-01",
+    "DEC-17"
+  ],
+  "witness": "The payload ends in a separator and is longer than one byte.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d31303b3f3b07"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "osc",
+          "range": [
+            "0",
+            "8"
+          ],
+          "code": 10,
+          "payload_hex": "3f3b",
+          "terminator": "bel"
+        }
+      ],
+      "offset": "8",
+      "finished": false
+    }
+  ]
+}

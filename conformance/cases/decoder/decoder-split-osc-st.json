@@ -1,0 +1,59 @@
+{
+  "id": "decoder-split-osc-st",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-09",
+    "DEC-13",
+    "DEC-17"
+  ],
+  "witness": "ST split across feeds keeps one OSC sequence and reports it on the terminating byte.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d303b68691b"
+      },
+      {
+        "op": "feed",
+        "bytes_hex": "5c"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [],
+      "offset": "7",
+      "finished": false
+    },
+    {
+      "events": [
+        {
+          "type": "osc",
+          "range": [
+            "0",
+            "8"
+          ],
+          "code": 0,
+          "payload_hex": "6869",
+          "terminator": "st"
+        }
+      ],
+      "offset": "8",
+      "finished": false
+    }
+  ]
+}

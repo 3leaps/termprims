@@ -1,0 +1,64 @@
+{
+  "id": "recovery-discard-eof",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-10",
+    "DEC-11",
+    "DEC-15"
+  ],
+  "witness": "Two body bytes exceed one. Only finish reveals both diagnostics on the same four-byte span.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 1,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1b5d3132"
+      },
+      {
+        "op": "finish"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [],
+      "offset": "4",
+      "finished": false
+    },
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "4"
+          ],
+          "code": "control_overflow"
+        },
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "4"
+          ],
+          "code": "incomplete_control"
+        }
+      ],
+      "offset": "4",
+      "finished": true
+    }
+  ]
+}

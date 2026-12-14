@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_revision": {
+      "const": "v1"
+    },
+    "contract_revision": {
+      "const": "v1-draft-07"
+    },
+    "bootstrap_empty": {
+      "const": false
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^cases/[a-z-]+/[a-z0-9-]+\\.json(?![\\s\\S])"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schema_revision",
+    "contract_revision",
+    "bootstrap_empty",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "$defs": {}
+}

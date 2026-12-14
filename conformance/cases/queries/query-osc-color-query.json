@@ -1,0 +1,68 @@
+{
+  "id": "query-osc-color-query",
+  "schema_revision": "v1",
+  "clauses": [
+    "QRY-01",
+    "QRY-03",
+    "DEC-16"
+  ],
+  "witness": "The exact osc_color_query form between two one-byte sentinels replaces one generic token. B begins at byte 10.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "411b5d343b31323b3f0742"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "text",
+          "range": [
+            "0",
+            "1"
+          ],
+          "bytes_hex": "41"
+        },
+        {
+          "type": "query",
+          "range": [
+            "1",
+            "10"
+          ],
+          "kind": "osc_color_query",
+          "params": {
+            "osc_code": 4,
+            "color_index": 12
+          }
+        },
+        {
+          "type": "text",
+          "range": [
+            "10",
+            "11"
+          ],
+          "bytes_hex": "42"
+        }
+      ],
+      "offset": "11",
+      "finished": false
+    }
+  ]
+}

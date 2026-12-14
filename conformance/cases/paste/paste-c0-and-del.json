@@ -1,0 +1,69 @@
+{
+  "id": "paste-c0-and-del",
+  "schema_revision": "v1",
+  "clauses": [
+    "PST-04",
+    "PST-05"
+  ],
+  "witness": "NUL and DEL are separate offending spans under one canonical reason. TAB, CR, and LF remain available for normal text handling.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "assess_paste",
+        "bytes_hex": "61007f",
+        "policy": {
+          "unknown_mode_multiline": "reject",
+          "allow_unbracketed_multiline": true,
+          "confirm_multiline_bracketed": false,
+          "bidi_policy": "confirm",
+          "invisible_format_policy": "confirm"
+        },
+        "observed_mode": {
+          "bracketed_paste": {
+            "status": "known",
+            "enabled": false
+          }
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "decision": "reject",
+      "reasons": [
+        "forbidden_c0_control"
+      ],
+      "affected_ranges": [
+        {
+          "start": "1",
+          "end": "2",
+          "reason": "forbidden_c0_control"
+        },
+        {
+          "start": "2",
+          "end": "3",
+          "reason": "forbidden_c0_control"
+        }
+      ],
+      "line_count": 1,
+      "line_break_count": 0,
+      "has_trailing_newline": false,
+      "proposed_content": null,
+      "framing": "none"
+    }
+  ]
+}

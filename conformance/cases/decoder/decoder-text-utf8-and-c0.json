@@ -1,0 +1,73 @@
+{
+  "id": "decoder-text-utf8-and-c0",
+  "schema_revision": "v1",
+  "clauses": [
+    "CNT-01",
+    "DEC-03",
+    "DEC-06",
+    "DEC-16"
+  ],
+  "witness": "ASCII, a complete two-byte scalar, and DEL exercise byte offsets and canonical event fields.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "41c3a97f42"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "text",
+          "range": [
+            "0",
+            "1"
+          ],
+          "bytes_hex": "41"
+        },
+        {
+          "type": "text",
+          "range": [
+            "1",
+            "3"
+          ],
+          "bytes_hex": "c3a9"
+        },
+        {
+          "type": "c0",
+          "range": [
+            "3",
+            "4"
+          ],
+          "byte": 127
+        },
+        {
+          "type": "text",
+          "range": [
+            "4",
+            "5"
+          ],
+          "bytes_hex": "42"
+        }
+      ],
+      "offset": "5",
+      "finished": false
+    }
+  ]
+}

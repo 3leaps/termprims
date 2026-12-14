@@ -1,0 +1,55 @@
+{
+  "id": "recovery-raw-invalid",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-02",
+    "DEC-05"
+  ],
+  "witness": "A0 and FF are both outside the C1 class. Neither can start a valid UTF-8 scalar.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "raw_8bit_c1",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "a0ff"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "1"
+          ],
+          "code": "invalid_utf8"
+        },
+        {
+          "type": "diagnostic",
+          "range": [
+            "1",
+            "2"
+          ],
+          "code": "invalid_utf8"
+        }
+      ],
+      "offset": "2",
+      "finished": false
+    }
+  ]
+}

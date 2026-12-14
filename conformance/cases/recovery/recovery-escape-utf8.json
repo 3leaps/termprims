@@ -1,0 +1,55 @@
+{
+  "id": "recovery-escape-utf8",
+  "schema_revision": "v1",
+  "clauses": [
+    "DEC-05",
+    "DEC-13"
+  ],
+  "witness": "The first non-ASCII byte ends ESC before being reprocessed as the lead of \u00e9.",
+  "request": {
+    "profile": "unix-pty-xterm-v1",
+    "contract_revision": "v1-draft-07",
+    "initial_knowledge": "FreshTerminal",
+    "initial_offset": "0",
+    "c1_mode": "utf8_only",
+    "limits": {
+      "max_csi_params": 16,
+      "max_csi_subparams": 16,
+      "max_intermediates": 4,
+      "max_control_string_bytes": 4096,
+      "max_paste_bytes": 1048576,
+      "max_buffer_bytes": 16777216
+    },
+    "observe_modes": false,
+    "ops": [
+      {
+        "op": "feed",
+        "bytes_hex": "1bc3a9"
+      }
+    ]
+  },
+  "expected": [
+    {
+      "events": [
+        {
+          "type": "diagnostic",
+          "range": [
+            "0",
+            "1"
+          ],
+          "code": "incomplete_control"
+        },
+        {
+          "type": "text",
+          "range": [
+            "1",
+            "3"
+          ],
+          "bytes_hex": "c3a9"
+        }
+      ],
+      "offset": "3",
+      "finished": false
+    }
+  ]
+}
