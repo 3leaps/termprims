@@ -25,6 +25,14 @@ export class TerminalError extends Error {
       | "invalid_limits"
       | "stream_finished"
       | "offset_overflow"
+      | "invalid_dimensions"
+      | "invalid_viewer_id"
+      | "invalid_clock"
+      | "invalid_title"
+      | "duplicate_viewer"
+      | "unknown_viewer"
+      | "viewer_limit_exceeded"
+      | "backward_clock"
       | "buffer_oversize",
   ) {
     super(code);

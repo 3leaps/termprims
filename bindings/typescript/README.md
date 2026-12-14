@@ -48,3 +48,47 @@ displays PASS on success. From the repository root run the shared suite with
 uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
   --adapter 'typescript=bindings/typescript/test/adapter.mjs'
 ```
+
+## Detached sessions
+
+`SessionRing` retains a capped byte history and tracks terminal and keyboard
+state. Set the generation in the host and use the same generation and source
+offset domain on reconnect. For example, given a fresh 80×24 terminal,
+
+```ts
+import { SessionRing, filterLiveHandoff } from "termprims";
+
+const size = { cols: 80, rows: 24 };
+const session = new SessionRing({
+  generation: 1n,
+  initial_dimensions: size,
+  initial_knowledge: "FreshTerminal",
+});
+const encode = (s: string) => new TextEncoder().encode(s);
+session.feed(encode("hello\x1b[6"));
+const view = session.snapshot(1n, 0n, size);
+const { units } = session.feed(encode("n"), true);
+const handoff = filterLiveHandoff(units[0]!, encode("\x1b[6n"), view.attach_offset);
+// view.replay_bytes contains "hello". The split query is suppressed.
+```
+
+Check continuity, repaint reasons and the selected interval before applying
+replay and reconciliation. A snapshot cannot reconstruct a screen. Call
+`resize(cols, rows)` at the input position of each resize and `markGap()`
+after lost input. Collect complete units with `feed(chunk, true)` only when
+needed. Supply their exact original spans to the handoff filter. Pass null
+when those bytes are unavailable, including after eviction.
+
+Title extraction runs during ingestion. Register each viewer with its own
+`TitleCoalescer` interval and supply monotonic millisecond timestamps to
+`onTitle` and `tick`. The host schedules delivery. `InboundSplitter` uses a
+separate input offset and recognizes bracketed paste frames. Assess each
+complete paste before preparing a write. Never forward an overflow or
+incomplete paste as ordinary keys.
+
+Run the detached-session suite separately from the repository root with
+
+```sh
+uv run --with jsonschema python3 conformance/runner/termprims_conformance.py \
+  --schema-revision v2 check --adapter 'typescript=bindings/typescript/test/adapter.mjs'
+```

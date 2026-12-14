@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { resolveLimits, type Limits, type TriState } from "./model.js";
-import { utf8Width, validContinuation } from "./utf8.js";
+import { scalarAt, invalidSubpartLength, isBidiOverride } from "./utf8.js";
 
 export type PasteDecision = "allow" | "confirm" | "reject";
 export type PasteFraming = "none" | "unframed" | "bracketed";
@@ -104,52 +104,6 @@ function isMarker(
     (bytes[start + prefixLength + 2] === 0x30 ||
       bytes[start + prefixLength + 2] === 0x31) &&
     bytes[start + prefixLength + 3] === 0x7e
-  );
-}
-
-function scalarAt(
-  bytes: Uint8Array,
-  start: number,
-): { width: number; codepoint: number } | null {
-  const lead = bytes[start];
-  if (lead === undefined) return null;
-  const width = utf8Width(lead);
-  if (width < 2 || start + width > bytes.length) return null;
-  for (let index = 1; index < width; index += 1) {
-    const next = bytes[start + index];
-    if (next === undefined || !validContinuation(lead, index, next))
-      return null;
-  }
-  let codepoint = lead & ((1 << (8 - width - 1)) - 1);
-  for (let index = 1; index < width; index += 1)
-    codepoint = (codepoint << 6) | (bytes[start + index]! & 63);
-  return { width, codepoint };
-}
-
-function invalidSubpartLength(bytes: Uint8Array, start: number): number {
-  const lead = bytes[start];
-  if (lead === undefined || lead < 0xc2 || lead > 0xf4) return 1;
-  const width = utf8Width(lead);
-  let length = 1;
-  for (
-    let index = 1;
-    index < width && start + index < bytes.length;
-    index += 1
-  ) {
-    const next = bytes[start + index];
-    if (next === undefined || !validContinuation(lead, index, next)) break;
-    length += 1;
-  }
-  return length;
-}
-
-function isBidiOverride(codepoint: number): boolean {
-  return (
-    (codepoint >= 0x202a && codepoint <= 0x202e) ||
-    (codepoint >= 0x2066 && codepoint <= 0x2069) ||
-    codepoint === 0x200e ||
-    codepoint === 0x200f ||
-    codepoint === 0x061c
   );
 }
 

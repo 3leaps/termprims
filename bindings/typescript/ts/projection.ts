@@ -30,7 +30,7 @@ export interface Projection {
   reason_counts: Partial<Record<DiscardReason, number>>;
   had_incomplete_tail: boolean;
 }
-function reasonFor(
+export function reasonFor(
   t: Token,
   embedded: boolean,
   policy: SanitizePolicy,
