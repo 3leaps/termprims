@@ -482,6 +482,26 @@
       "id": "recovery-sos",
       "path": "cases/recovery/recovery-sos.json",
       "sha256": "2e921e2893db2d76e92c0d0b3f3d1d4cf59f81e43d5e673fa41d13afd333fd67"
+    },
+    {
+      "id": "query-dcs-del-dollar",
+      "path": "cases/queries/query-dcs-del-dollar.json",
+      "sha256": "e49e1b203890b8c9404e70bdb9f60513019eaeb20c48584cc818334b37eaf5e2"
+    },
+    {
+      "id": "query-dcs-del-plus",
+      "path": "cases/queries/query-dcs-del-plus.json",
+      "sha256": "a6eaf55ae9addd21f7c84c6d25cc922a8d720dbb282ffeb06897e19efb88ebdb"
+    },
+    {
+      "id": "query-dcs-tab-dollar",
+      "path": "cases/queries/query-dcs-tab-dollar.json",
+      "sha256": "1104ca7ba1e5b311688a367d3d543b12b220af21b48553eb37d1e42dbbe6cbc1"
+    },
+    {
+      "id": "query-dcs-tab-plus",
+      "path": "cases/queries/query-dcs-tab-plus.json",
+      "sha256": "027ef699538b13a7d1af1e1340e8bf8bb85c6230a6ba7854a37b3d483194fded"
     }
   ]
 }
