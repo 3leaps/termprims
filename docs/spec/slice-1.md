@@ -2,7 +2,7 @@
 
 # `termprims` Slice 1 Contract Specification
 
-**Contract revision:** `v1-draft-06`
+**Contract revision:** `v1-draft-07`
 **Default profile:** `unix-pty-xterm-v1`
 **Status:** Draft for architecture and security review (Step 0)
 
@@ -65,7 +65,12 @@ The machine-readable state transition table in [`decoder-transitions.json`](deco
 - **Transition match rule (`first_match_wins`):** Within each state's transition array in `decoder-transitions.json`, rows are evaluated strictly in listed order and the **first row whose byte class AND `when` guard both match wins**.
   - `any_other` matches the complement of all earlier rows in that state across `0x00..=0xFF`.
   - Named-class complements (`c1_raw_other`, `esc_final_other`) match **only their named base class (`c1_raw` = `0x80..=0x9F`, `esc_final` = `0x30..=0x7E`) MINUS earlier matched rows** in that state — they never consume bytes outside their base class (so `0xA0..=0xBF` / `0xF5..=0xFF` in `ground` under `raw_8bit_c1`, and `0x80..=0xFF` in `escape`, always fall through to their dedicated rows).
-  - For `osc_string`, `dcs_passthrough`, and `sos_pm_apc_string`, `any_other_within_limit` and `any_other_exceeds_limit` share the complement of earlier rows and are partitioned by their `when` guard: `any_other_within_limit` matches only when `payload_len < max_control_string_bytes`, and `any_other_exceeds_limit` matches when `payload_len >= max_control_string_bytes` (`DEC-10`).
+  - For `osc_string`, `dcs_passthrough`, and `sos_pm_apc_string`, `any_other_within_limit` and `any_other_exceeds_limit` share the complement of earlier rows and are partitioned by their `when` guard: `payload_len < max_control_string_bytes` vs `payload_len >= max_control_string_bytes` (`DEC-10`).
+  - **Overflow guard partitions (`DEC-12`):** The two-row pairs on `intermediate` and `param_digit_sep` share their byte class and are partitioned strictly by mutually exclusive boolean predicates:
+    - `intermediates_within_limit`: `intermediates_len < max_intermediates` (retaining the incoming intermediate byte will not exceed `max_intermediates`).
+    - `intermediates_exceed_limit`: `intermediates_len >= max_intermediates` (exact negation of `intermediates_within_limit`).
+    - `param_within_limits`: let `next_slot_count` be the slot count after applying the incoming `param_digit_sep` byte (`if byte == ';' { if params_len == 0 { 2 } else { params_len + 1 } } else if params_len == 0 { 1 } else { params_len }`), and let `next_subparam_count` be the subparameter count of the active slot after applying the byte (`if byte == ':' { current_subparams_len + 1 } else if byte == ';' { 0 } else { current_subparams_len }`). `param_within_limits` holds iff `next_slot_count <= max_csi_params && next_subparam_count <= max_csi_subparams`.
+    - `param_exceeds_limits`: `next_slot_count > max_csi_params || next_subparam_count > max_csi_subparams` (exact negation of `param_within_limits`). For `max_csi_params = 1`, the `;` in `CSI 1;2m` or entry-state `CSI ;m` yields `next_slot_count = 2 > 1` and takes `param_exceeds_limits`. For `max_csi_subparams = 1`, the second `:` in `CSI 4:1:2m` yields `next_subparam_count = 2 > 1` and takes `param_exceeds_limits`.
 
 ### 2.1 Profile and C1 Mode (`DEC-01`..`DEC-02`)
 
