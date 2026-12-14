@@ -2,14 +2,14 @@
 
 # `termprims` Slice 2 (Detached-Session) Contract Specification
 
-**Contract revision:** `v2-draft-04`
+**Contract revision:** `v2-draft-05`
 **Profile:** `unix-pty-xterm-v1` (additive over Slice 1 `v1-draft-07`)
 **Status:** Draft for architecture and security review (Step 4)
 
 This specification defines the normative behavior for Slice 2 (detached-session primitives) of `termprims`, building on [`slice-1.md`](slice-1.md) (`v1-draft-07`) without altering any Slice 1 clause or conformance digest. Conformance uses a separate v2 catalog and manifest while retaining all Slice 1 v1 digests unchanged.
 
 1. Detached-session limits, wide-offset arithmetic, and tie-breaking (`DLIM-*`)
-2. Capped raw ring, per-scalar ground-state checkpoints, gap barrier, and resizes (`RNG-*`)
+2. Capped raw ring, earliest-boundary anchor + checkpoints, gap barrier, and resizes (`RNG-*`)
 3. Snapshot, continuity, display-family replay, reconciliation, and live handoff (`SNP-*`)
 4. Per-screen keyboard protocol stacks and `modifyOtherKeys` (`KBD-*`)
 5. Bounded plain-text title extraction and per-viewer monotonic coalescing (`TTL-*`)
@@ -26,7 +26,7 @@ Every detached-session constructor accepts an explicit `DetachedLimits` struct/o
 | Limit field | Default | Hard ceiling | Meaning |
 | --- | ---: | ---: | --- |
 | `ring_capacity_bytes` | 65536 | 16777216 | Maximum raw PTY bytes retained in the ring |
-| `max_checkpoints` | 256 | 16384 | Maximum retained ingest-time ground-state checkpoints |
+| `max_checkpoints` | 256 | 16384 | Maximum retained ingest-time ground-state checkpoints (including the slot-0 earliest-retained anchor) |
 | `max_resizes` | 256 | 16384 | Maximum retained positioned resize records |
 | `max_viewers` | 64 | 1024 | Maximum simultaneously registered title-coalescer viewers |
 | `max_title_bytes` | 256 | 4096 | Maximum UTF-8 byte length of an extracted plain-text title |
@@ -48,32 +48,32 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 
 ---
 
-## 2. Capped Ring, Ground-State Checkpoints, and Resizes (`RNG-*`)
+## 2. Capped Ring, Anchor & Checkpoints, and Resizes (`RNG-*`)
 
 ### 2.1 Generation and Raw Ring Eviction (`RNG-01`)
 
 - A `SessionRing` carries an immutable `generation: u64`, an `initial_offset: u64` (`CNT-05`), and a FIFO raw byte buffer capped at `ring_capacity_bytes`.
 - `earliest_retained` starts at `initial_offset`. After `feed(chunk)` advances `current_offset` to `new_offset`:
   - `earliest_retained = max(earliest_retained, new_offset.saturating_sub(ring_capacity_bytes))` (exact unsigned arithmetic; never decreases).
-  - If `chunk.len() >= ring_capacity_bytes`, the ring retains strictly the final `ring_capacity_bytes` bytes of `chunk`.
+  - Bytes are ingested one-by-one identically whether delivered in one large `feed(chunk)` or partitioned across smaller `feed` calls, so eviction and checkpoint state are 100% invariant under legal chunk splits.
 - `feed(chunk)` obeys `CNT-04` atomicity: if `chunk.len() > MAX_OFFSET - current_offset`, `feed` consumes `0` bytes, mutates no ring/checkpoint/mode/keyboard state, and returns `offset_overflow`.
 
-### 2.2 Per-Scalar Ground-State Checkpoints and `mark_gap` Barrier (`RNG-02`)
+### 2.2 Earliest-Boundary Anchor, Checkpoints, and `mark_gap` Barrier (`RNG-02`)
 
 - A checkpoint captures `{ offset, modes, keyboard, dimensions }` **only** at positions where the underlying `StreamDecoder` is in `State::Ground` at a valid UTF-8 scalar boundary (never inside `Utf8Pending` or any active control sequence).
-- **Chunk-independent cadence:** An initial checkpoint is recorded at `initial_offset`. During `feed`, a checkpoint is recorded at **every completed ground-state boundary** (after each individual ASCII printable byte, each completed multibyte UTF-8 scalar, each C0/C1 byte, and each completed control/query/diagnostic sequence after all resulting mode and keyboard updates have been applied). Checkpoint placement never depends on `Text` event batching or physical chunk splits.
-- **Lookahead abort boundaries:** When a lookahead byte `b` at `pos` aborts an ill-formed UTF-8 prefix or incomplete control sequence `[start, pos)` and is reprocessed in `ground`, a checkpoint is recorded at `pos` (after emitting the diagnostic, before processing `b`), and another after `b` completes if `b` returns to `ground`.
-- **Eviction:**
-  - Any checkpoint with `cp.offset < earliest_retained` is evicted immediately on ring wrap.
-  - If recording a new checkpoint would exceed `max_checkpoints`, evict the oldest retained checkpoint so retained checkpoints never exceed `max_checkpoints`.
-- The library **never** infers a proven ground boundary by scanning an arbitrary retained suffix without a retained checkpoint.
-- **`mark_gap()` barrier:** `mark_gap()` resets the decoder to `State::Ground`, sets all tracked modes (`MOD-05`) and keyboard state (`KBD-02`) to `unknown` with `source_offset = Some(current_offset)`, **clears all ring bytes and checkpoints strictly before `current_offset`** (advancing `earliest_retained = current_offset` so replay scans can never bridge or join controls across an ingestion gap), and records a fresh ground-state checkpoint at `current_offset`.
+- **Slot-0 earliest-provable-boundary anchor (counted inside `max_checkpoints`):**
+  - The ring maintains an **anchor** checkpoint at the earliest provable ground-state boundary `>= earliest_retained` (initially at `initial_offset`). The anchor counts as 1 slot toward `max_checkpoints` (so up to `max_checkpoints - 1` additional interior checkpoints may be retained).
+  - **Never evict the anchor while `anchor.offset >= earliest_retained`:** When recording a new checkpoint at a ground-state boundary would exceed `max_checkpoints`, retain slot 0 (`anchor`) and evict the oldest non-anchor interior checkpoint (when `max_checkpoints == 1`, only `anchor` is retained). Thus a 1,024-byte ASCII feed into a 65,536-byte ring always retains `anchor` at offset `0` with zero false gaps, even when `max_checkpoints == 1`.
+  - **Advancing the anchor on ring wrap:** Whenever `earliest_retained` advances past `anchor.offset`, an internal tail-eviction observer (initialized from `anchor`) steps across the outgoing bytes before they are dropped, advancing `anchor` to the **first ground-state boundary `>= new_earliest_retained`** (up to `hwm`, using the exact outgoing bytes and any retained ring bytes in `[anchor.offset, hwm)`). If the outgoing bytes entered an unfinished unit that has not returned to `State::Ground` by `hwm`, `anchor` becomes `None` until that unit finishes and reaches `State::Ground`.
+  - **Chunk-independent cadence:** Ground-state boundaries are detected per completed scalar / C0 / C1 / control / query / diagnostic (after applying all mode and keyboard updates), independent of `Text` event batching. When a lookahead byte `b` at `pos` aborts an ill-formed UTF-8 prefix or incomplete control sequence `[start, pos)`, `pos` is a ground-state boundary before `b` is reprocessed.
+- The library **never** infers a proven ground boundary by scanning an arbitrary retained suffix without a retained checkpoint/anchor.
+- **`mark_gap()` barrier:** `mark_gap()` resets the decoder to `State::Ground`, sets all tracked modes (`MOD-05`) and keyboard state (`KBD-02`) to `unknown` with `source_offset = Some(current_offset)`, **clears all ring bytes and all prior checkpoints (including replacing any checkpoint already at `current_offset`)**, advances `earliest_retained = current_offset`, and installs a single fresh `anchor` at `current_offset` with the post-gap `unknown` modes/keyboard and current `dimensions`. Pre-gap known state can never win a tie at `current_offset`, and replay scans can never bridge across `mark_gap()`.
 
 ### 2.3 Positioned Resize Inputs and Safe Replay Floor (`RNG-03`)
 
 - `resize(cols: u16, rows: u16)` validates `cols >= 1 && rows >= 1` (else returns `invalid_dimensions` without mutating state).
-- Records `{ offset: current_offset, cols, rows }` (replacing any existing record at `current_offset` per `DLIM-03`), and updates `dimensions` on any retained checkpoint whose `offset == current_offset`.
-- **Eviction and `resize_history_floor`:** Initialize `resize_history_floor = initial_offset`. If distinct-offset resize records exceed `max_resizes`, evict the oldest record at `evicted_offset`, update `dimensions_before_earliest = Some(evicted_dims)`, and advance `resize_history_floor = max(resize_history_floor, evicted_offset.saturating_add(1))`. Because an evicted resize could hide an intervening `A -> B -> A` dimension change, any snapshot whose `selected_start < resize_history_floor` conservatively triggers `size_mismatch` (`SNP-03`).
+- Records `{ offset: current_offset, cols, rows }` (replacing any existing record at `current_offset` per `DLIM-03`), and updates `dimensions` on any retained checkpoint (including `anchor`) whose `offset == current_offset`.
+- **Eviction and `resize_history_floor`:** Initialize `resize_history_floor = initial_offset`. If distinct-offset resize records exceed `max_resizes`, evict the oldest record at `evicted_offset`, update `dimensions_before_earliest = Some(evicted_dims)`, and advance `resize_history_floor = max(resize_history_floor, evicted_offset.saturating_add(1))`. Any snapshot whose `selected_start < resize_history_floor` conservatively triggers `size_mismatch` (`SNP-03`).
 - Initial dimensions are supplied explicitly at construction as `Option<Dimensions>` (`Known { cols, rows }` or `Unknown`).
 
 ---
@@ -87,7 +87,7 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 - `earliest_retained`: `u64`
 - `attach_offset`: `u64` (`session.current_offset` at snapshot time)
 - `continuity`: `"complete"` | `"gap"` | `"resync_required"` | `"stale_generation"`
-- `selected_interval`: `Option<[start, end)>`
+- `selected_interval`: `Option<[start, end)>` (always `Some([selected_start, hwm))` on successful replay, including empty success `[hwm, hwm)` when `selected_start == hwm`; `None` on early exits)
 - `lost_interval`: `Option<[start, end)>`
 - `modes_at_start`: `Option<ModeState>`
 - `modes_at_end`: `ModeState` (mode state at `hwm`)
@@ -109,23 +109,30 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 ### 3.2 High-Water Mark, Pending Suffix, Continuity, and Live Handoff (`SNP-02`)
 
 - **High-water mark (`hwm`):** If the decoder is in `State::Ground`, `hwm = current_offset` and `pending_suffix_start = None`. If an unfinished UTF-8 scalar or control sequence is in progress starting at `unit_start`, `hwm = unit_start` and `pending_suffix_start = Some(unit_start)` (note `hwm < attach_offset` whenever a unit is pending).
-- **Observable live-handoff filter (`filter_live_handoff(events, raw_bytes_for_span, attach_offset, policy)`):**
+- **Observable live-handoff filter (`filter_live_handoff(unit, raw_bytes_for_span, pre_modes, post_modes, pre_keyboard, post_keyboard, attach_offset, policy)`):**
   - Bytes in `[hwm, attach_offset)` are never emitted in `replay_bytes`.
-  - Operates **once per completed top-level decoded unit** (ignoring derived `ModeChange` events, secondary `IncompleteControl` diagnostics paired on the same span as `ControlOverflow`/`ParamOverflow`/`MalformedControl`, and any nested `C0` event whose range falls strictly inside an enclosing control/query/diagnostic unit per `PRJ-05`), so no unit crossing `attach_offset` can double-emit.
-  - When a subsequent `feed()` completes a top-level unit `u` whose `u.range.start < attach_offset` (including an unfinished unit starting at `hwm < attach_offset`), `filter_live_handoff` applies the `SNP-04` historical replay policy to that entire completed unit (returning `{ emit_bytes, discarded_range, suppressed: true|false }`), ensuring historical queries/bells/clipboard/titles split across attach are suppressed while display-family units are emitted once.
-  - When `u.range.start >= attach_offset`, live delivery applies unmodified (`emit_bytes = raw_bytes_for_span`, `discarded_range = None`, `suppressed = false`).
-- **Invalid cursor (`requested_cursor > hwm`):** Covers both `hwm < requested_cursor <= current_offset` (cursor inside pending suffix) and `requested_cursor > current_offset`. Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`.
+  - Operates **once per completed top-level decoded unit** (excluding derived `ModeChange`, secondary paired `IncompleteControl`, and nested `C0` inside an enclosing unit per `PRJ-05`), so no unit crossing `attach_offset` can double-emit.
+  - Returns `{ emit_bytes, reconciliation_bytes, repaint_required, repaint_reasons, discarded_range, suppressed }`.
+  - **Evicted raw span fallback:** If `raw_bytes_for_span` is `None` (the complete original span `[start, end)` is unavailable after ring eviction), **never** emit a retained suffix: return `emit_bytes = ""`, `reconciliation_bytes = ""`, `suppressed = true`, `repaint_required = true`, `repaint_reasons = ["no_proven_boundary"]`, `discarded_range = None`.
+  - **Historical completion (`unit.range.start < attach_offset`):**
+    - Applies the `SNP-04` historical replay policy to the entire completed unit.
+    - If the unit is a tracked mode/keyboard/reset sequence (`DECSET`/`DECRST`/`RIS`/`DECSTR`/Kitty/`modifyOtherKeys`): `emit_bytes = ""`, `suppressed = true`, `discarded_range = Some([start, end), "suppressed_mode_change")`, AND computes `reconciliation_bytes` from `(pre_modes, pre_keyboard)` -> `(post_modes, post_keyboard)` using the exact `SNP-04` reconciliation encoder so the viewer never stays stuck in the pre-unit mode! If the unit activated `alternate_screen` or left an unknown/overflowed Kitty stack, sets `repaint_required = true` with the corresponding `repaint_reasons`.
+    - If the unit is an unsupported state-changing control (`suppressed_control`): `emit_bytes = ""`, `suppressed = true`, `repaint_required = true`, `repaint_reasons = ["unsupported_state_change"]`.
+    - If the unit is a `QRY-01` query, `OSC 52` write, `OSC 0/2` title, or `BEL`: `emit_bytes = ""`, `reconciliation_bytes = ""`, `suppressed = true`, `discarded_range` recorded with the `SNP-04` reason.
+    - If the unit is an admitted display-family unit (and not suppressed by alternate-screen-to-main filtering): `emit_bytes = raw_bytes_for_span`, `reconciliation_bytes = ""`, `suppressed = false`, `discarded_range = None`.
+  - **Live unit (`unit.range.start >= attach_offset`):** Live delivery applies unmodified (`emit_bytes = raw_bytes_for_span`, `reconciliation_bytes = ""`, `repaint_required = false`, `repaint_reasons = []`, `discarded_range = None`, `suppressed = false`).
+- **Invalid cursor (`requested_cursor > hwm`):** Covers both `hwm < requested_cursor <= current_offset` and `requested_cursor > current_offset`. Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`.
 - **Evicted pending suffix (`hwm < earliest_retained`):** Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }` (never inverted), `modes_at_start = None`, `keyboard_at_start = None`.
 - **Selecting `selected_start` (when `requested_cursor <= hwm` and `hwm >= earliest_retained`):**
   - Let `floor = max(requested_cursor, earliest_retained)`.
-  - If a retained checkpoint `cp` exists with `earliest_retained <= cp.offset <= floor`: scan forward from the latest such `cp` through retained ring bytes up to `hwm` to find the **first proven ground boundary `selected_start >= floor`** (`selected_start <= hwm`), recording exact `modes_at_start`, `keyboard_at_start`, and `dimensions_at_start` at `selected_start`.
-  - Else if a retained checkpoint `cp` exists with `floor < cp.offset <= hwm`: choose the earliest such checkpoint (`selected_start = cp.offset`).
-  - Else (no retained checkpoint in `[earliest_retained, hwm]`): return early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }`, `modes_at_start = None`, `keyboard_at_start = None`.
+  - If a retained checkpoint (including `anchor`) exists with `earliest_retained <= cp.offset <= floor`: scan forward from the latest such `cp` through retained ring bytes up to `hwm` to find the **first proven ground boundary `selected_start >= floor`** (`selected_start <= hwm`), recording exact `modes_at_start`, `keyboard_at_start`, and `dimensions_at_start` at `selected_start`.
+  - Else if a retained checkpoint exists with `floor < cp.offset <= hwm`: choose the earliest such checkpoint (`selected_start = cp.offset`).
+  - Else (no retained checkpoint/anchor in `[earliest_retained, hwm]`): return early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }`, `modes_at_start = None`, `keyboard_at_start = None`.
 - **Continuity and `lost_interval`:**
   - If `requested_cursor < selected_start`: `continuity = "gap"`, `lost_interval = Some([requested_cursor, selected_start))`.
   - If `requested_cursor == selected_start`: `continuity = "complete"`, `lost_interval = None`.
 
-### 3.3 Dimension Match and Repaint Precedence (`SNP-03`)
+### 3.3 Dimension Match, Transient Alternate Screen, and Repaint Precedence (`SNP-03`)
 
 Canonical `repaint_reasons` priority order:
 1. `stale_generation`
@@ -135,18 +142,23 @@ Canonical `repaint_reasons` priority order:
 5. `alternate_screen`
 6. `unsupported_state_change`
 
+- **Transient alternate-screen tracking:** The ring tracks `last_alt_screen_active_offset: Option<u64>` (updated whenever `alternate_screen` is `Known(true)` at an offset or activated by `DECSET ?1049/?1047/?47h`). `alt_screen_involved` is `true` iff `modes_at_start.alternate_screen.value == Known(true)` OR `modes_at_end.alternate_screen.value == Known(true)` OR `last_alt_screen_active_offset.is_some_and(|off| off >= selected_start && off < hwm)`.
 - **Dimension check (`size_mismatch`):** Historical replay of `[selected_start, hwm)` is offered **only** when:
   1. `selected_start >= resize_history_floor`, AND
   2. `dimensions_at(selected_start) == Some(viewer_dims)`, AND
   3. no resize record in `(selected_start, hwm]` carries dimensions `!= viewer_dims`.
-  - If any condition fails: return the early-exit empty replay (`selected_interval = None`, `replay_bytes = ""`, `reconciliation_bytes = ""`, `discarded_ranges = []`, `reason_counts = {}`), retaining `continuity`, `lost_interval`, `modes_at_start`, and `keyboard_at_start`, with `repaint_required = true` and `repaint_reasons` containing `size_mismatch` (plus `history_gap` if `continuity == "gap"`, plus `alternate_screen` if `modes_at_start` or `modes_at_end` has `alternate_screen == Known(true)`, in canonical order).
-- If `continuity == "gap"`: include `history_gap` and `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match).
-- If `modes_at_start.alternate_screen == Known(true)` or `modes_at_end.alternate_screen == Known(true)`: include `alternate_screen` and `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match; only `stale_generation`, `no_proven_boundary`, and `size_mismatch` clear `replay_bytes`).
+  - If any condition fails: return the early-exit empty replay (`selected_interval = None`, `replay_bytes = ""`, `reconciliation_bytes = ""`, `discarded_ranges = []`, `reason_counts = {}`), retaining `continuity`, `lost_interval`, `modes_at_start`, and `keyboard_at_start`, with `repaint_required = true` and `repaint_reasons` containing `size_mismatch` (plus `history_gap` if `continuity == "gap"`, plus `alternate_screen` if `alt_screen_involved`, in canonical order).
+- On successful replay (`selected_interval = Some([selected_start, hwm))`):
+  - If `continuity == "gap"`: include `history_gap` and `repaint_required = true`.
+  - If `alt_screen_involved`: include `alternate_screen` and `repaint_required = true`.
+  - Only `stale_generation`, `no_proven_boundary`, and `size_mismatch` clear `replay_bytes`; `history_gap`, `alternate_screen`, and `unsupported_state_change` retain `replay_bytes` while setting `repaint_required = true`.
 
 ### 3.4 Display-Family Replay Grammar and Canonical Reconciliation (`SNP-04`)
 
 - **Replay policy (`ReplayPolicy`):** `{ strip_bidi: bool (default true), invalid_utf8_mode: "replace" | "omit" (default "replace") }`.
-- **Admitted display family (emitted verbatim from original source bytes in `[selected_start, hwm)`):**
+- **Non-EOF boundary at `hwm`:** When replaying `[selected_start, hwm)` and `pending_suffix_start == Some(hwm)` (so `hwm < current_offset`), `hwm` is **not** EOF. Any ill-formed UTF-8 prefix ending at `hwm` was already aborted by the lookahead byte at `hwm` during ingest and must be classified as `invalid_utf8` (never `incomplete_utf8`).
+- **Transient alternate-screen display suppression:** While replaying `[selected_start, hwm)`, track the running `alternate_screen` mode across the interval. Whenever `modes_at_end.alternate_screen.value == Known(false)` and the running `alternate_screen` mode is `Known(true)`, any display-family unit emitted during that transient alternate-screen interval is **suppressed** with discard reason `suppressed_alternate_screen` (so alternate-screen TUI frames never paint onto the main screen).
+- **Admitted display family (emitted verbatim from original source bytes in `[selected_start, hwm)` when not suppressed above):**
   - Valid UTF-8 text (excluding C1 scalars `U+0080..=U+009F`, and excluding bidi overrides when `policy.strip_bidi == true`)
   - Display C0 controls in `ground`: `\t` (`0x09`), `\n` (`0x0A`), `\r` (`0x0D`), and `BS` (`0x08`)
   - Clean SGR (`CSI <params> m`, no private marker, no intermediates, `had_embedded_c0_or_del == false`)
@@ -161,11 +173,12 @@ Canonical `repaint_reasons` priority order:
   - Non-display C0 & `DEL` in `ground` -> `suppressed_c0`
   - UTF-8 C1 scalars `U+0080..=U+009F` and `c1_raw` -> `suppressed_c1`
   - Bidi overrides (when `strip_bidi == true`) -> `suppressed_bidi`
+  - Transient alternate-screen display units (when `modes_at_end.alternate_screen == Known(false)`) -> `suppressed_alternate_screen`
   - Tracked `DECSET`/`DECRST`, `RIS`, `DECSTR`, Kitty keyboard (`CSI > ... u`, `CSI < ... u`, `CSI = ... u`), and `modifyOtherKeys` (`CSI > 4 ... m`) -> `suppressed_mode_change`
   - Invalid UTF-8 -> `invalid_utf8` (emits `U+FFFD` under `"replace"` or 0 bytes under `"omit"`)
   - Overflow/malformed/incomplete/cancelled diagnostics -> `control_overflow` / `param_overflow` / `malformed_control` / `incomplete_control` (single primary-cause entry per `PRJ-05`)
   - All other unsupported controls -> `suppressed_control`
-- **Exhaustive `unsupported_state_change` predicate:** Add `unsupported_state_change` to `repaint_reasons` (and set `repaint_required = true`) iff `[selected_start, hwm)` contains any `Event::Csi`, `Event::Esc`, `Event::Dcs`, `Event::ControlString`, or `Event::Osc` that is classified as `suppressed_control` (i.e. neither in the admitted display family nor a recognized query, title, clipboard write, or tracked mode/keyboard sequence), OR if keyboard reconciliation is skipped due to `unknown`/`overflowed` active stack below.
+- **Exhaustive `unsupported_state_change` predicate:** Add `unsupported_state_change` to `repaint_reasons` (and set `repaint_required = true`) iff `[selected_start, hwm)` contains any `Event::Csi`, `Event::Esc`, `Event::Dcs`, `Event::ControlString`, or `Event::Osc` that is classified as `suppressed_control`, OR if keyboard reconciliation is skipped due to `unknown`/`overflowed` active stack below.
 - **Exact canonical `reconciliation_bytes` encoding (strict fixed order):**
   1. **Tracked modes (excluding `sync_output`), in `MOD-01` order:** `bracketed_paste` (`2004`), `alternate_screen` (canonical alias **`1049`**), `cursor_visible` (`25`), `focus_reporting` (`1004`), `mouse_x10_normal` (`1000`), `mouse_button_event` (`1002`), `mouse_any_event` (`1003`), `mouse_sgr` (`1006`).
      - For each mode `m`: if `modes_at_end[m].value` is `Known(e)` AND `modes_at_end[m].value != modes_at_start[m].value` (including `Unknown -> Known`), emit `\x1b[?<P>h` (for `true`) or `\x1b[?<P>l` (for `false`).
