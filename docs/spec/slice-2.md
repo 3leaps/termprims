@@ -2,7 +2,7 @@
 
 # `termprims` Slice 2 (Detached-Session) Contract Specification
 
-**Contract revision:** `v2-draft-02`
+**Contract revision:** `v2-draft-03`
 **Profile:** `unix-pty-xterm-v1` (additive over Slice 1 `v1-draft-07`)
 **Status:** Draft for architecture and security review (Step 4)
 
@@ -109,10 +109,11 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 ### 3.2 High-Water Mark, Pending Suffix, Continuity, and Live Handoff (`SNP-02`)
 
 - **High-water mark (`hwm`):** If the decoder is in `State::Ground`, `hwm = current_offset` and `pending_suffix_start = None`. If an unfinished UTF-8 scalar or control sequence is in progress starting at `unit_start`, `hwm = unit_start` and `pending_suffix_start = Some(unit_start)` (note `hwm < attach_offset` whenever a unit is pending).
-- **Observable live-handoff filter (`filter_live_handoff(event, raw_bytes, attach_offset, policy)`):**
+- **Observable live-handoff filter (`filter_live_handoff(events, raw_bytes_for_span, attach_offset, policy)`):**
   - Bytes in `[hwm, attach_offset)` are never emitted in `replay_bytes`.
-  - When a subsequent `feed()` completes an event `ev` whose `ev.range.start < attach_offset` (including an unfinished unit starting at `hwm < attach_offset`), `filter_live_handoff` applies the `SNP-04` historical replay policy to that entire completed unit (returning `{ emit_bytes, discarded_range, suppressed: true|false }`), ensuring historical queries/bells/clipboard/titles split across attach are suppressed while display-family units are emitted once.
-  - When `ev.range.start >= attach_offset`, live delivery applies unmodified (`emit_bytes = raw_bytes`, `discarded_range = None`, `suppressed = false`).
+  - Operates **once per completed top-level decoded unit** (ignoring derived `ModeChange` events, secondary `IncompleteControl` diagnostics paired on the same span as `ControlOverflow`/`ParamOverflow`/`MalformedControl`, and any nested `C0` event whose range falls strictly inside an enclosing control/query/diagnostic unit per `PRJ-05`), so no unit crossing `attach_offset` can double-emit.
+  - When a subsequent `feed()` completes a top-level unit `u` whose `u.range.start < attach_offset` (including an unfinished unit starting at `hwm < attach_offset`), `filter_live_handoff` applies the `SNP-04` historical replay policy to that entire completed unit (returning `{ emit_bytes, discarded_range, suppressed: true|false }`), ensuring historical queries/bells/clipboard/titles split across attach are suppressed while display-family units are emitted once.
+  - When `u.range.start >= attach_offset`, live delivery applies unmodified (`emit_bytes = raw_bytes_for_span`, `discarded_range = None`, `suppressed = false`).
 - **Invalid cursor (`requested_cursor > hwm`):** Covers both `hwm < requested_cursor <= current_offset` (cursor inside pending suffix) and `requested_cursor > current_offset`. Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`.
 - **Evicted pending suffix (`hwm < earliest_retained`):** Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }` (never inverted), `modes_at_start = None`, `keyboard_at_start = None`.
 - **Selecting `selected_start` (when `requested_cursor <= hwm` and `hwm >= earliest_retained`):**
@@ -173,10 +174,12 @@ Canonical `repaint_reasons` priority order:
      - If `modes_at_start.sync_output.value == Known(true)` OR `modes_at_end.sync_output.value == Known(true)`, emit `\x1b[?2026l`.
   3. **Keyboard protocol reconciliation (after step 2):**
      - `modify_other_keys`: if `keyboard_at_end.modify_other_keys.value` is `Known(lvl)` AND `!= keyboard_at_start.modify_other_keys.value`, emit `\x1b[>4;<lvl>m`.
-     - Active Kitty stack (`alt_stack` if `modes_at_end.alternate_screen.value == Known(true)`, `main_stack` if `Known(false)`):
-       - If `end_stack` differs from `start_stack`:
-         - If `end_stack` is `Known { entries, overflowed: false }`: emit `\x1b[=0;1u` followed by `\x1b[><f>u` for each `f` in `entries` in bottom-to-top order.
-         - If `end_stack` is `Unknown` or `overflowed == true`: emit no Kitty stack bytes and add `unsupported_state_change` to `repaint_reasons` (`repaint_required = true`).
+     - Active Kitty stack reconciliation:
+       - If `modes_at_end.alternate_screen.value == Unknown`: emit no Kitty stack bytes; if either `main_stack` or `alt_stack` changed in `(status, entries, overflowed)` (excluding `source_offset`) between `keyboard_at_start` and `keyboard_at_end`, add `unsupported_state_change` to `repaint_reasons` (`repaint_required = true`).
+       - Otherwise select the end-active screen (`alt_stack` if `Known(true)`, `main_stack` if `Known(false)`) and compare `(status, entries, overflowed)` (excluding `source_offset`) of **that same screen's stack** in `keyboard_at_start` vs `keyboard_at_end`:
+         - If equal: emit no Kitty stack bytes.
+         - If different and `end_stack` is `Known { entries, overflowed: false }`: emit `\x1b[<64u` (pop up to `CEILING_KEYBOARD_STACK_DEPTH = 64` entries to clear any prior stack depth) followed by `\x1b[><f>u` for each `f` in `entries` in bottom-to-top order.
+         - If different and `end_stack` is `Unknown` or `overflowed == true`: emit no Kitty stack bytes and add `unsupported_state_change` to `repaint_reasons` (`repaint_required = true`).
 
 ---
 
@@ -211,7 +214,7 @@ Canonical `repaint_reasons` priority order:
 - Triggered on complete `OSC 0` or `OSC 2` events (`code` in `{0, 2}`).
 - Sanitization: decode UTF-8 strictly (replacing maximal ill-formed subparts with `U+FFFD`); strip all C0 (`0x00..=0x1F`), `DEL` (`0x7F`), UTF-8 C1 (`U+0080..=U+009F`), and bidi override scalars (`U+202A..=U+202E`, `U+2066..=U+2069`, `U+200E`, `U+200F`, `U+061C`).
 - Truncation: keep the longest prefix of valid UTF-8 scalars whose total byte length is `<= limits.max_title_bytes`. Set `truncated = true` iff any surviving scalar was dropped to satisfy `max_title_bytes`.
-- **`TitleUpdate` shape:** `{ text_bytes: Vec<u8> (lowercase hex in JSON), truncated: bool, source_offset: u64 }`.
+- **`TitleUpdate` shape:** `{ text_bytes: Vec<u8> (lowercase hex in JSON), truncated: bool, source_offset: u64 }` where `source_offset` is `seq_start` of the originating `OSC 0` or `OSC 2` sequence.
 
 ### 5.2 Per-Viewer Coalescer (`TTL-02`)
 
