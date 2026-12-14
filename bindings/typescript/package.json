@@ -9,7 +9,14 @@
     "url": "git+https://github.com/3leaps/termprims.git",
     "directory": "bindings/typescript"
   },
-  "keywords": ["terminal", "vt", "ansi", "paste", "sanitize", "stream"],
+  "keywords": [
+    "terminal",
+    "vt",
+    "ansi",
+    "paste",
+    "sanitize",
+    "stream"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -19,11 +26,22 @@
     }
   },
   "types": "./dist/index.d.ts",
-  "files": ["dist/*.js", "dist/*.d.ts", "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "README.md"],
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "NOTICE",
+    "README.md"
+  ],
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
     "typescript": "7.0.2"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test test/*.test.mjs"
   }
 }
