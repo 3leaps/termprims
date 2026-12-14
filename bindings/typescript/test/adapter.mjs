@@ -9,6 +9,11 @@
 
 import {
   Observer,
+  SessionRing,
+  MAX_OFFSET,
+  InboundSplitter,
+  TitleCoalescer,
+  filterLiveHandoff,
   assessPaste,
   preparePaste,
   sanitizeBuffer,
@@ -51,7 +56,117 @@ function streamObservation(observer, events, error, includeModes) {
   return result;
 }
 
+function detached(request) {
+  let ring, inbound, coalescer;
+  const { limits, detached_limits } = request;
+  try {
+    ring = new SessionRing({
+      ...request,
+      generation: BigInt(request.generation),
+      initial_offset: BigInt(request.initial_offset),
+    });
+    inbound = new InboundSplitter({
+      limits,
+      detached_limits,
+      initial_offset: BigInt(request.inbound_initial_offset),
+    });
+    coalescer = new TitleCoalescer(detached_limits);
+  } catch (e) {
+    return [{ error: errorObservation(e) }];
+  }
+  let attachment, policy, lastUnit;
+  return request.ops.map((op) => {
+    try {
+      const chunks = () => (op.chunks_hex ?? [op.bytes_hex]).map(bytesFromHex);
+      switch (op.op) {
+        case "feed": {
+          const titles = [];
+          lastUnit = undefined;
+          for (const chunk of chunks()) {
+            // Keep overflow refusal atomic even when observing each live unit.
+            if (
+              attachment === undefined ||
+              BigInt(chunk.length) > MAX_OFFSET - ring.offset
+            ) {
+              for (const title of ring.feed(chunk).titles) titles.push(title);
+              continue;
+            }
+            for (const byte of chunk) {
+              const result = ring.feedByte(byte);
+              for (const title of result.titles) titles.push(title);
+              if (result.units.length) lastUnit = result.units.at(-1);
+            }
+          }
+          return { offset: ring.offset, titles };
+        }
+        case "keyboard":
+          return ring.keyboard;
+        case "resize":
+          ring.resize(op.cols, op.rows);
+          return { ok: true };
+        case "mark_gap":
+          ring.markGap();
+          return { ok: true };
+        case "snapshot": {
+          policy = op.policy;
+          const s = ring.snapshot(
+            BigInt(op.generation),
+            BigInt(op.requested_cursor),
+            op.viewer_dims,
+            policy,
+          );
+          attachment = s.attach_offset;
+          return s;
+        }
+        case "filter_live_handoff":
+          return filterLiveHandoff(
+            lastUnit,
+            op.raw_bytes_for_span === null
+              ? null
+              : bytesFromHex(op.raw_bytes_for_span),
+            attachment,
+            policy,
+          );
+        case "register_viewer":
+          return coalescer.registerViewer(op.viewer_id, op.min_interval_ms);
+        case "unregister_viewer":
+          return coalescer.unregisterViewer(op.viewer_id);
+        case "on_title":
+          return coalescer.onTitle(
+            op.viewer_id,
+            {
+              ...op.title,
+              text_bytes: bytesFromHex(op.title.text_bytes),
+              source_offset: BigInt(op.title.source_offset),
+            },
+            op.now_ms,
+          );
+        case "tick":
+          return coalescer.tick(op.viewer_id, op.now_ms);
+        case "inbound_feed":
+        case "inbound_finish": {
+          const events = [];
+          if (op.op === "inbound_finish") events.push(...inbound.finish());
+          else
+            for (const chunk of chunks())
+              for (const event of inbound.feed(chunk)) events.push(event);
+          return {
+            inbound_offset: inbound.offset,
+            events,
+            finished: inbound.finished,
+          };
+        }
+        default:
+          throw new Error("unsupported operation");
+      }
+    } catch (e) {
+      return { error: errorObservation(e) };
+    }
+  });
+}
+
 function runRequest(request) {
+  if (request.contract_revision === "v2-draft-05") return detached(request);
   let observer;
   try {
     observer = new Observer({
