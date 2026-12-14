@@ -70,11 +70,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install jsonschema and validate conformance catalog + runner tests
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Validate conformance catalog, runner tests, and Rust adapter
         run: |
           python3 -m pip install --quiet jsonschema
           python3 conformance/runner/termprims_conformance.py validate
           python3 -m unittest conformance.runner.test_runner
+          cargo build --example conformance_adapter
+          python3 conformance/runner/termprims_conformance.py check \
+            --adapter 'rust=target/debug/examples/conformance_adapter'
 
   typescript:
     name: typescript (node ${{ matrix.node }})

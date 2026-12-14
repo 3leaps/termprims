@@ -3,11 +3,11 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check ts-check spec-check conformance-check
+.PHONY: check precommit test-rust clippy fmt-check deps-check ts-check spec-check conformance-check conformance-rust
 
-check: fmt-check clippy test-rust deps-check spec-check conformance-check ts-check
+check: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-rust ts-check
 
-precommit: fmt-check clippy test-rust deps-check spec-check conformance-check
+precommit: fmt-check clippy test-rust deps-check spec-check conformance-check conformance-rust
 
 fmt-check:
 	cargo fmt --all -- --check
@@ -27,6 +27,11 @@ spec-check:
 conformance-check:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate
 	uv run --with jsonschema python3 -m unittest conformance.runner.test_runner
+
+conformance-rust:
+	cargo build --example conformance_adapter
+	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py check \
+		--adapter 'rust=target/debug/examples/conformance_adapter'
 
 ts-check:
 	@if [ -d bindings/typescript/node_modules ]; then \
