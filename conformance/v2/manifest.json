@@ -282,6 +282,16 @@
       "id": "session-private-untracked-set",
       "path": "cases/session/session-private-untracked-set.json",
       "sha256": "b57f6fb92f10e104a0fb47ba423fa052a4813c9af5feee3cc563fd9be97a9951"
+    },
+    {
+      "id": "title-prefix-stops-at-replacement",
+      "path": "cases/titles/title-prefix-stops-at-replacement.json",
+      "sha256": "91366eb40940ea70f4fba0ef5b739909d21c633b2a763edfb460e61772c14a7f"
+    },
+    {
+      "id": "title-prefix-stops-at-wide-scalar",
+      "path": "cases/titles/title-prefix-stops-at-wide-scalar.json",
+      "sha256": "afe9247d7a4c91efa5b710e1a15d48f2ecc1ae3e2088cf7f91494adc45fa96c0"
     }
   ]
 }
