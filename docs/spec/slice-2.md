@@ -2,7 +2,7 @@
 
 # `termprims` Slice 2 (Detached-Session) Contract Specification
 
-**Contract revision:** `v2-draft-03`
+**Contract revision:** `v2-draft-04`
 **Profile:** `unix-pty-xterm-v1` (additive over Slice 1 `v1-draft-07`)
 **Status:** Draft for architecture and security review (Step 4)
 
@@ -141,7 +141,7 @@ Canonical `repaint_reasons` priority order:
   3. no resize record in `(selected_start, hwm]` carries dimensions `!= viewer_dims`.
   - If any condition fails: return the early-exit empty replay (`selected_interval = None`, `replay_bytes = ""`, `reconciliation_bytes = ""`, `discarded_ranges = []`, `reason_counts = {}`), retaining `continuity`, `lost_interval`, `modes_at_start`, and `keyboard_at_start`, with `repaint_required = true` and `repaint_reasons` containing `size_mismatch` (plus `history_gap` if `continuity == "gap"`, plus `alternate_screen` if `modes_at_start` or `modes_at_end` has `alternate_screen == Known(true)`, in canonical order).
 - If `continuity == "gap"`: include `history_gap` and `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match).
-- If `modes_at_start.alternate_screen == Known(true)` or `modes_at_end.alternate_screen == Known(true)`: include `alternate_screen` and `repaint_required = true`.
+- If `modes_at_start.alternate_screen == Known(true)` or `modes_at_end.alternate_screen == Known(true)`: include `alternate_screen` and `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match; only `stale_generation`, `no_proven_boundary`, and `size_mismatch` clear `replay_bytes`).
 
 ### 3.4 Display-Family Replay Grammar and Canonical Reconciliation (`SNP-04`)
 
@@ -171,7 +171,7 @@ Canonical `repaint_reasons` priority order:
      - For each mode `m`: if `modes_at_end[m].value` is `Known(e)` AND `modes_at_end[m].value != modes_at_start[m].value` (including `Unknown -> Known`), emit `\x1b[?<P>h` (for `true`) or `\x1b[?<P>l` (for `false`).
   2. **`sync_output` (`2026`) force-off (always after step 1):**
      - Replay never emits `\x1b[?2026h`.
-     - If `modes_at_start.sync_output.value == Known(true)` OR `modes_at_end.sync_output.value == Known(true)`, emit `\x1b[?2026l`.
+     - If `modes_at_start.sync_output.value != Known(false)` OR `modes_at_end.sync_output.value != Known(false)` (covering both `Known(true)` and `Unknown`), emit `\x1b[?2026l` so a reattaching viewer never stalls in synchronized output.
   3. **Keyboard protocol reconciliation (after step 2):**
      - `modify_other_keys`: if `keyboard_at_end.modify_other_keys.value` is `Known(lvl)` AND `!= keyboard_at_start.modify_other_keys.value`, emit `\x1b[>4;<lvl>m`.
      - Active Kitty stack reconciliation:
@@ -223,6 +223,7 @@ Canonical `repaint_reasons` priority order:
 - `unregister_viewer(viewer_id)`: removes viewer state; returns `unknown_viewer` if absent.
 - `on_title(viewer_id, title, now_ms)` and `tick(viewer_id, now_ms)`:
   - Validate `viewer_id` (`unknown_viewer` if unregistered) and `now_ms <= MAX_SAFE_CAPACITY` (`invalid_clock`).
+  - For `on_title`: validate `title.text_bytes.len() <= limits.max_title_bytes` and valid UTF-8 (else return `invalid_title` atomically without mutating viewer state, ensuring stored titles are always bounded by `max_title_bytes` even if constructed directly).
   - **Backward clock refusal:** If `last_clock_ms` is `Some(prev)` and `now_ms < prev`, return `backward_clock` atomically without mutating any viewer state.
   - **Consecutive-duplicate equality:** Two `TitleUpdate` values are equal for duplicate suppression iff `a.text_bytes == b.text_bytes && a.truncated == b.truncated` (ignoring `source_offset`).
   - Let `due = last_sent_ms.is_none() || (now_ms - last_sent_ms >= min_interval_ms)` (inclusive due time).
