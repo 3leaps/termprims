@@ -75,14 +75,21 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Validate conformance catalog, runner tests, and Rust adapter
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Validate conformance catalog, runner tests, and dual-tree adapters
         run: |
           python3 -m pip install --quiet jsonschema
           python3 conformance/runner/termprims_conformance.py validate
           python3 -m unittest conformance.runner.test_runner
           cargo build --example conformance_adapter
+          (cd bindings/typescript && npm ci --ignore-scripts && npm run build)
           python3 conformance/runner/termprims_conformance.py check \
-            --adapter 'rust=target/debug/examples/conformance_adapter'
+            --adapter 'rust=target/debug/examples/conformance_adapter' \
+            --adapter 'typescript=node bindings/typescript/test/adapter.mjs'
 
   typescript:
     name: typescript (node ${{ matrix.node }})
@@ -106,9 +113,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
-      - name: TypeScript build and check
+      - name: TypeScript build, check, and unit tests
         run: |
           cd bindings/typescript
           npm ci --ignore-scripts
           npx tsc --noEmit
-          npx tsc
+          npm run build
+          npm test
