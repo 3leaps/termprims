@@ -2,15 +2,15 @@
 
 # `termprims` Slice 2 (Detached-Session) Contract Specification
 
-**Contract revision:** `v2-draft-01`
+**Contract revision:** `v2-draft-02`
 **Profile:** `unix-pty-xterm-v1` (additive over Slice 1 `v1-draft-07`)
 **Status:** Draft for architecture and security review (Step 4)
 
-This specification defines the normative behavior for Slice 2 (detached-session primitives) of `termprims`, building on [`slice-1.md`](slice-1.md) (`v1-draft-07`) without altering any Slice 1 clause or conformance digest:
+This specification defines the normative behavior for Slice 2 (detached-session primitives) of `termprims`, building on [`slice-1.md`](slice-1.md) (`v1-draft-07`) without altering any Slice 1 clause or conformance digest. Conformance uses a separate v2 catalog and manifest while retaining all Slice 1 v1 digests unchanged.
 
 1. Detached-session limits, wide-offset arithmetic, and tie-breaking (`DLIM-*`)
-2. Capped raw ring, ingest-time ground-state checkpoints, and positioned resizes (`RNG-*`)
-3. Snapshot, continuity, gap reporting, display-family replay, and live handoff (`SNP-*`)
+2. Capped raw ring, per-scalar ground-state checkpoints, gap barrier, and resizes (`RNG-*`)
+3. Snapshot, continuity, display-family replay, reconciliation, and live handoff (`SNP-*`)
 4. Per-screen keyboard protocol stacks and `modifyOtherKeys` (`KBD-*`)
 5. Bounded plain-text title extraction and per-viewer monotonic coalescing (`TTL-*`)
 6. Inbound bracketed-paste splitter for native attach clients (`INB-*`)
@@ -44,7 +44,7 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 ### 1.3 Tie-Breaking at Equal Source Offsets (`DLIM-03`)
 
 - Logical operation array order strictly breaks ties for operations occurring at the same source offset (e.g., `resize` followed by `snapshot` at offset `N` applies the resize before the snapshot).
-- Repeated `resize` calls at the **same** source offset replace the existing resize record at that offset in place (never creating duplicate same-offset records or exhausting `max_resizes`).
+- Repeated `resize` calls at the **same** source offset replace the existing resize record at that offset in place (and update any checkpoint at that same offset) without creating duplicate records or exhausting `max_resizes`.
 
 ---
 
@@ -54,66 +54,72 @@ Any field equal to `0` or exceeding its hard ceiling is rejected immediately wit
 
 - A `SessionRing` carries an immutable `generation: u64`, an `initial_offset: u64` (`CNT-05`), and a FIFO raw byte buffer capped at `ring_capacity_bytes`.
 - `earliest_retained` starts at `initial_offset`. After `feed(chunk)` advances `current_offset` to `new_offset`:
-  - `earliest_retained = max(initial_offset, new_offset.saturating_sub(ring_capacity_bytes))` (exact unsigned arithmetic).
+  - `earliest_retained = max(earliest_retained, new_offset.saturating_sub(ring_capacity_bytes))` (exact unsigned arithmetic; never decreases).
   - If `chunk.len() >= ring_capacity_bytes`, the ring retains strictly the final `ring_capacity_bytes` bytes of `chunk`.
 - `feed(chunk)` obeys `CNT-04` atomicity: if `chunk.len() > MAX_OFFSET - current_offset`, `feed` consumes `0` bytes, mutates no ring/checkpoint/mode/keyboard state, and returns `offset_overflow`.
 
-### 2.2 Ingest-Time Ground-State Checkpoints (`RNG-02`)
+### 2.2 Per-Scalar Ground-State Checkpoints and `mark_gap` Barrier (`RNG-02`)
 
 - A checkpoint captures `{ offset, modes, keyboard, dimensions }` **only** at positions where the underlying `StreamDecoder` is in `State::Ground` at a valid UTF-8 scalar boundary (never inside `Utf8Pending` or any active control sequence).
-- An initial checkpoint is recorded at `initial_offset`.
-- Whenever `feed` returns to `State::Ground` after completing a top-level event, the ring records a checkpoint at that offset (updating in place if a checkpoint already exists at that offset).
+- **Chunk-independent cadence:** An initial checkpoint is recorded at `initial_offset`. During `feed`, a checkpoint is recorded at **every completed ground-state boundary** (after each individual ASCII printable byte, each completed multibyte UTF-8 scalar, each C0/C1 byte, and each completed control/query/diagnostic sequence after all resulting mode and keyboard updates have been applied). Checkpoint placement never depends on `Text` event batching or physical chunk splits.
+- **Lookahead abort boundaries:** When a lookahead byte `b` at `pos` aborts an ill-formed UTF-8 prefix or incomplete control sequence `[start, pos)` and is reprocessed in `ground`, a checkpoint is recorded at `pos` (after emitting the diagnostic, before processing `b`), and another after `b` completes if `b` returns to `ground`.
 - **Eviction:**
   - Any checkpoint with `cp.offset < earliest_retained` is evicted immediately on ring wrap.
   - If recording a new checkpoint would exceed `max_checkpoints`, evict the oldest retained checkpoint so retained checkpoints never exceed `max_checkpoints`.
 - The library **never** infers a proven ground boundary by scanning an arbitrary retained suffix without a retained checkpoint.
-- `mark_gap()` resets the decoder to `State::Ground`, sets all tracked modes (`MOD-05`) and keyboard stacks (`KBD-02`) to `unknown`, and records a ground-state checkpoint at `current_offset`.
+- **`mark_gap()` barrier:** `mark_gap()` resets the decoder to `State::Ground`, sets all tracked modes (`MOD-05`) and keyboard state (`KBD-02`) to `unknown` with `source_offset = Some(current_offset)`, **clears all ring bytes and checkpoints strictly before `current_offset`** (advancing `earliest_retained = current_offset` so replay scans can never bridge or join controls across an ingestion gap), and records a fresh ground-state checkpoint at `current_offset`.
 
-### 2.3 Positioned Resize Inputs (`RNG-03`)
+### 2.3 Positioned Resize Inputs and Safe Replay Floor (`RNG-03`)
 
 - `resize(cols: u16, rows: u16)` validates `cols >= 1 && rows >= 1` (else returns `invalid_dimensions` without mutating state).
-- Records `{ offset: current_offset, cols, rows }` (replacing any existing record at `current_offset` per `DLIM-03`).
-- If distinct-offset resize records exceed `max_resizes`, evict the oldest record while retaining a single `dimensions_before_earliest: Option<Dimensions>` anchor so the effective dimensions at any retained checkpoint remain exact.
+- Records `{ offset: current_offset, cols, rows }` (replacing any existing record at `current_offset` per `DLIM-03`), and updates `dimensions` on any retained checkpoint whose `offset == current_offset`.
+- **Eviction and `resize_history_floor`:** Initialize `resize_history_floor = initial_offset`. If distinct-offset resize records exceed `max_resizes`, evict the oldest record at `evicted_offset`, update `dimensions_before_earliest = Some(evicted_dims)`, and advance `resize_history_floor = max(resize_history_floor, evicted_offset.saturating_add(1))`. Because an evicted resize could hide an intervening `A -> B -> A` dimension change, any snapshot whose `selected_start < resize_history_floor` conservatively triggers `size_mismatch` (`SNP-03`).
 - Initial dimensions are supplied explicitly at construction as `Option<Dimensions>` (`Known { cols, rows }` or `Unknown`).
 
 ---
 
 ## 3. Snapshot, Continuity, Display-Family Replay, and Handoff (`SNP-*`)
 
-### 3.1 Snapshot Inputs and Generation Check (`SNP-01`)
+### 3.1 Snapshot Result Shape and Generation Check (`SNP-01`)
 
-`snapshot(generation, requested_cursor, viewer_dims, policy)` returns a `SnapshotResult`:
+`snapshot(generation, requested_cursor, viewer_dims, policy)` returns a `SnapshotResult` with these exact fields:
 - `generation`: session's actual `u64` generation
 - `earliest_retained`: `u64`
+- `attach_offset`: `u64` (`session.current_offset` at snapshot time)
 - `continuity`: `"complete"` | `"gap"` | `"resync_required"` | `"stale_generation"`
 - `selected_interval`: `Option<[start, end)>`
 - `lost_interval`: `Option<[start, end)>`
 - `modes_at_start`: `Option<ModeState>`
-- `modes_at_end`: `ModeState`
+- `modes_at_end`: `ModeState` (mode state at `hwm`)
 - `keyboard_at_start`: `Option<KeyboardState>`
-- `keyboard_at_end`: `KeyboardState`
+- `keyboard_at_end`: `KeyboardState` (keyboard state at `hwm`)
 - `replay_bytes`: `Vec<u8>` (hex in JSON)
 - `reconciliation_bytes`: `Vec<u8>` (hex in JSON)
-- `next_cursor`: `u64`
+- `next_cursor`: `u64` (always equals `hwm`)
 - `pending_suffix_start`: `Option<u64>`
 - `repaint_required`: `bool`
 - `repaint_reasons`: ordered, deduplicated list of canonical repaint reason codes
 - `discarded_ranges`: non-overlapping sorted list of `{ start, end, reason }` in original stream offsets
 - `reason_counts`: non-zero counts per discard reason
 
-If `generation != session.generation`:
-- Return immediately with `continuity = "stale_generation"`, `repaint_required = true`, `repaint_reasons = ["stale_generation"]`, `selected_interval = None`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`, `replay_bytes = ""`, `reconciliation_bytes = ""`, `next_cursor = hwm`, `pending_suffix_start = current_pending_start`.
+**Early-exit canonical fields:** On any early exit (`stale_generation`, `resync_required`, or `size_mismatch`), `replay_bytes = ""`, `reconciliation_bytes = ""`, `selected_interval = None`, `discarded_ranges = []`, `reason_counts = {}`, `next_cursor = hwm`, `attach_offset = current_offset`, `pending_suffix_start = current_pending_start`, `modes_at_end` and `keyboard_at_end` reflect state at `hwm`, and `repaint_required = true`.
 
-### 3.2 High-Water Mark, Proven Start, Pending Suffix, and Continuity (`SNP-02`)
+- **Generation mismatch:** If `generation != session.generation`, return early exit with `continuity = "stale_generation"`, `repaint_reasons = ["stale_generation"]`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`.
 
-- **High-water mark (`hwm`):** If the decoder is currently in `State::Ground`, `hwm = current_offset` and `pending_suffix_start = None`. If an unfinished UTF-8 scalar or control sequence is in progress starting at `unit_start`, `hwm = unit_start` and `pending_suffix_start = Some(unit_start)`.
-  - **Handoff guarantee:** Bytes in `[hwm, current_offset)` are **never** emitted in `replay_bytes`. When that unfinished unit later completes during live feeding, its start offset `< hwm` identifies it as pre-attach, so historical effect suppression applies to the entire completed unit.
-- **Invalid future cursor:** If `requested_cursor > current_offset`, return `continuity = "resync_required"`, `repaint_required = true`, `repaint_reasons = ["no_proven_boundary"]`, `selected_interval = None`, `lost_interval = None`, `replay_bytes = ""`, `next_cursor = hwm`.
-- **Selecting `selected_start`:**
+### 3.2 High-Water Mark, Pending Suffix, Continuity, and Live Handoff (`SNP-02`)
+
+- **High-water mark (`hwm`):** If the decoder is in `State::Ground`, `hwm = current_offset` and `pending_suffix_start = None`. If an unfinished UTF-8 scalar or control sequence is in progress starting at `unit_start`, `hwm = unit_start` and `pending_suffix_start = Some(unit_start)` (note `hwm < attach_offset` whenever a unit is pending).
+- **Observable live-handoff filter (`filter_live_handoff(event, raw_bytes, attach_offset, policy)`):**
+  - Bytes in `[hwm, attach_offset)` are never emitted in `replay_bytes`.
+  - When a subsequent `feed()` completes an event `ev` whose `ev.range.start < attach_offset` (including an unfinished unit starting at `hwm < attach_offset`), `filter_live_handoff` applies the `SNP-04` historical replay policy to that entire completed unit (returning `{ emit_bytes, discarded_range, suppressed: true|false }`), ensuring historical queries/bells/clipboard/titles split across attach are suppressed while display-family units are emitted once.
+  - When `ev.range.start >= attach_offset`, live delivery applies unmodified (`emit_bytes = raw_bytes`, `discarded_range = None`, `suppressed = false`).
+- **Invalid cursor (`requested_cursor > hwm`):** Covers both `hwm < requested_cursor <= current_offset` (cursor inside pending suffix) and `requested_cursor > current_offset`. Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = None`, `modes_at_start = None`, `keyboard_at_start = None`.
+- **Evicted pending suffix (`hwm < earliest_retained`):** Returns early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }` (never inverted), `modes_at_start = None`, `keyboard_at_start = None`.
+- **Selecting `selected_start` (when `requested_cursor <= hwm` and `hwm >= earliest_retained`):**
   - Let `floor = max(requested_cursor, earliest_retained)`.
-  - If a retained checkpoint `cp` exists with `cp.offset <= floor` and `cp.offset >= earliest_retained`: scan forward from the latest such `cp` through retained ring bytes up to `hwm` to find the **first proven ground boundary `b >= floor`** (`b <= hwm`).
-  - Otherwise, if a retained checkpoint `cp` exists with `floor < cp.offset <= hwm`: let `selected_start = cp.offset` (the earliest retained checkpoint in `(floor, hwm]`).
-  - Otherwise (no retained checkpoint at or before `hwm`, e.g., ring evicted inside an unfinished control string or all checkpoints evicted): return `continuity = "resync_required"`, `repaint_required = true`, `repaint_reasons = ["no_proven_boundary"]`, `selected_interval = None`, `lost_interval = Some([requested_cursor, hwm))`, `replay_bytes = ""`, `next_cursor = hwm`.
+  - If a retained checkpoint `cp` exists with `earliest_retained <= cp.offset <= floor`: scan forward from the latest such `cp` through retained ring bytes up to `hwm` to find the **first proven ground boundary `selected_start >= floor`** (`selected_start <= hwm`), recording exact `modes_at_start`, `keyboard_at_start`, and `dimensions_at_start` at `selected_start`.
+  - Else if a retained checkpoint `cp` exists with `floor < cp.offset <= hwm`: choose the earliest such checkpoint (`selected_start = cp.offset`).
+  - Else (no retained checkpoint in `[earliest_retained, hwm]`): return early exit with `continuity = "resync_required"`, `repaint_reasons = ["no_proven_boundary"]`, `lost_interval = if requested_cursor < hwm { Some([requested_cursor, hwm)) } else { None }`, `modes_at_start = None`, `keyboard_at_start = None`.
 - **Continuity and `lost_interval`:**
   - If `requested_cursor < selected_start`: `continuity = "gap"`, `lost_interval = Some([requested_cursor, selected_start))`.
   - If `requested_cursor == selected_start`: `continuity = "complete"`, `lost_interval = None`.
@@ -128,32 +134,49 @@ Canonical `repaint_reasons` priority order:
 5. `alternate_screen`
 6. `unsupported_state_change`
 
-- **Dimension check (`size_mismatch`):** Historical replay of `[selected_start, hwm)` is offered **only** when `dimensions_at(selected_start) == Some(viewer_dims)` AND no resize occurred strictly within `(selected_start, hwm]` with different dimensions.
-  - If dimensions at `selected_start` are `Unknown`, differ from `viewer_dims`, or changed within `(selected_start, hwm]`: add `size_mismatch` to `repaint_reasons`, set `repaint_required = true`, `replay_bytes = ""`, `selected_interval = None`, `next_cursor = hwm`.
-- If `continuity == "gap"`: add `history_gap` and set `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match so the viewer sees the retained tail plus explicit gap!).
-- If `modes_at_start.alternate_screen == Known(true)` or `modes_at_end.alternate_screen == Known(true)`: add `alternate_screen` and set `repaint_required = true`.
+- **Dimension check (`size_mismatch`):** Historical replay of `[selected_start, hwm)` is offered **only** when:
+  1. `selected_start >= resize_history_floor`, AND
+  2. `dimensions_at(selected_start) == Some(viewer_dims)`, AND
+  3. no resize record in `(selected_start, hwm]` carries dimensions `!= viewer_dims`.
+  - If any condition fails: return the early-exit empty replay (`selected_interval = None`, `replay_bytes = ""`, `reconciliation_bytes = ""`, `discarded_ranges = []`, `reason_counts = {}`), retaining `continuity`, `lost_interval`, `modes_at_start`, and `keyboard_at_start`, with `repaint_required = true` and `repaint_reasons` containing `size_mismatch` (plus `history_gap` if `continuity == "gap"`, plus `alternate_screen` if `modes_at_start` or `modes_at_end` has `alternate_screen == Known(true)`, in canonical order).
+- If `continuity == "gap"`: include `history_gap` and `repaint_required = true` (replay of `[selected_start, hwm)` is still emitted when dimensions match).
+- If `modes_at_start.alternate_screen == Known(true)` or `modes_at_end.alternate_screen == Known(true)`: include `alternate_screen` and `repaint_required = true`.
 
-### 3.4 Display-Family Replay Grammar and End Reconciliation (`SNP-04`)
+### 3.4 Display-Family Replay Grammar and Canonical Reconciliation (`SNP-04`)
 
-When replay is offered for `[selected_start, hwm)`:
-- **Admitted display family (emitted verbatim from original source bytes):**
+- **Replay policy (`ReplayPolicy`):** `{ strip_bidi: bool (default true), invalid_utf8_mode: "replace" | "omit" (default "replace") }`.
+- **Admitted display family (emitted verbatim from original source bytes in `[selected_start, hwm)`):**
   - Valid UTF-8 text (excluding C1 scalars `U+0080..=U+009F`, and excluding bidi overrides when `policy.strip_bidi == true`)
   - Display C0 controls in `ground`: `\t` (`0x09`), `\n` (`0x0A`), `\r` (`0x0D`), and `BS` (`0x08`)
   - Clean SGR (`CSI <params> m`, no private marker, no intermediates, `had_embedded_c0_or_del == false`)
-  - Clean cursor movement & positioning (`had_embedded_c0_or_del == false`, no private marker, no intermediates): `CSI` finals `A` (`CUU`), `B` (`CUD`), `C` (`CUF`), `D` (`CUB`), `E` (`CNL`), `F` (`CPL`), `G` (`CHA`), `H` (`CUP`), `d` (`VPA`), `f` (`HVP`), `s` (`SCOSC`), `u` (`SCORC`), plus `ESC 7` (`DECSC`) and `ESC 8` (`DECRC`)
-  - Clean erase & edit (`had_embedded_c0_or_del == false`, no private marker, no intermediates): `CSI` finals `J` (`ED`), `K` (`EL`), `X` (`ECH`), `@` (`ICH`), `P` (`DCH`), `L` (`IL`), `M` (`DL`)
-  - Character-set selection (`had_embedded_c0_or_del == false`): `ESC ( X` and `ESC ) X` where `X` in `{ 'B', '0', 'A' }`
-- **Suppressed effects (0 bytes emitted, recorded in `discarded_ranges` & `reason_counts`):**
+  - Clean cursor movement & positioning (`had_embedded_c0_or_del == false`, no private marker, no intermediates): `CSI` finals `A`, `B`, `C`, `D`, `E`, `F`, `G`, `H`, `d`, `f`, `s`, `u`; `ESC 7`, `ESC 8`
+  - Clean erase & edit (`had_embedded_c0_or_del == false`, no private marker, no intermediates): `CSI` finals `J`, `K`, `X`, `@`, `P`, `L`, `M`
+  - Clean character-set selection (`had_embedded_c0_or_del == false`): `ESC ( X` and `ESC ) X` where `X` in `{ 'B', '0', 'A' }`
+- **Suppressed spans (0 bytes emitted, non-overlapping ownership per `PRJ-05`):**
   - Every `QRY-01` query -> `suppressed_query`
-  - `OSC 52` clipboard writes -> `suppressed_clipboard`
+  - `OSC 52` non-query clipboard writes -> `suppressed_clipboard`
   - `OSC 0` / `OSC 2` historical titles -> `suppressed_title`
-  - `BEL` (`0x07`) -> `suppressed_bell`
-  - `DECSET`/`DECRST`/`RIS`/`DECSTR` and Kitty keyboard / `modifyOtherKeys` sequences -> `suppressed_mode_change` (applied through `modes_at_start` / `modes_at_end` and `reconciliation_bytes`, never passed raw!)
-  - All other unsupported controls -> `suppressed_control` (and adds `unsupported_state_change` to `repaint_reasons` if it is a state-changing CSI/ESC/DCS/OSC outside the display family)
-  - Invalid/incomplete UTF-8 and overflow/malformed diagnostics follow `PRJ-05` non-overlapping ownership.
-- **End-state reconciliation (`reconciliation_bytes`):**
-  - Generated deterministically in canonical `MOD-01` order for modes whose `modes_at_end` value is `Known` and differs from `modes_at_start` (or if `modes_at_end.sync_output == Known(true)`, **always** emits `\x1b[?2026l` so a reattaching viewer never stalls in synchronized output!).
-  - `reconciliation_bytes` never contains queries, clipboard ops, bells, or titles.
+  - `BEL` (`0x07`) in `ground` -> `suppressed_bell`
+  - Non-display C0 & `DEL` in `ground` -> `suppressed_c0`
+  - UTF-8 C1 scalars `U+0080..=U+009F` and `c1_raw` -> `suppressed_c1`
+  - Bidi overrides (when `strip_bidi == true`) -> `suppressed_bidi`
+  - Tracked `DECSET`/`DECRST`, `RIS`, `DECSTR`, Kitty keyboard (`CSI > ... u`, `CSI < ... u`, `CSI = ... u`), and `modifyOtherKeys` (`CSI > 4 ... m`) -> `suppressed_mode_change`
+  - Invalid UTF-8 -> `invalid_utf8` (emits `U+FFFD` under `"replace"` or 0 bytes under `"omit"`)
+  - Overflow/malformed/incomplete/cancelled diagnostics -> `control_overflow` / `param_overflow` / `malformed_control` / `incomplete_control` (single primary-cause entry per `PRJ-05`)
+  - All other unsupported controls -> `suppressed_control`
+- **Exhaustive `unsupported_state_change` predicate:** Add `unsupported_state_change` to `repaint_reasons` (and set `repaint_required = true`) iff `[selected_start, hwm)` contains any `Event::Csi`, `Event::Esc`, `Event::Dcs`, `Event::ControlString`, or `Event::Osc` that is classified as `suppressed_control` (i.e. neither in the admitted display family nor a recognized query, title, clipboard write, or tracked mode/keyboard sequence), OR if keyboard reconciliation is skipped due to `unknown`/`overflowed` active stack below.
+- **Exact canonical `reconciliation_bytes` encoding (strict fixed order):**
+  1. **Tracked modes (excluding `sync_output`), in `MOD-01` order:** `bracketed_paste` (`2004`), `alternate_screen` (canonical alias **`1049`**), `cursor_visible` (`25`), `focus_reporting` (`1004`), `mouse_x10_normal` (`1000`), `mouse_button_event` (`1002`), `mouse_any_event` (`1003`), `mouse_sgr` (`1006`).
+     - For each mode `m`: if `modes_at_end[m].value` is `Known(e)` AND `modes_at_end[m].value != modes_at_start[m].value` (including `Unknown -> Known`), emit `\x1b[?<P>h` (for `true`) or `\x1b[?<P>l` (for `false`).
+  2. **`sync_output` (`2026`) force-off (always after step 1):**
+     - Replay never emits `\x1b[?2026h`.
+     - If `modes_at_start.sync_output.value == Known(true)` OR `modes_at_end.sync_output.value == Known(true)`, emit `\x1b[?2026l`.
+  3. **Keyboard protocol reconciliation (after step 2):**
+     - `modify_other_keys`: if `keyboard_at_end.modify_other_keys.value` is `Known(lvl)` AND `!= keyboard_at_start.modify_other_keys.value`, emit `\x1b[>4;<lvl>m`.
+     - Active Kitty stack (`alt_stack` if `modes_at_end.alternate_screen.value == Known(true)`, `main_stack` if `Known(false)`):
+       - If `end_stack` differs from `start_stack`:
+         - If `end_stack` is `Known { entries, overflowed: false }`: emit `\x1b[=0;1u` followed by `\x1b[><f>u` for each `f` in `entries` in bottom-to-top order.
+         - If `end_stack` is `Unknown` or `overflowed == true`: emit no Kitty stack bytes and add `unsupported_state_change` to `repaint_reasons` (`repaint_required = true`).
 
 ---
 
@@ -161,25 +184,23 @@ When replay is offered for `[selected_start, hwm)`:
 
 ### 4.1 Per-Screen Kitty Flag Stacks and `modifyOtherKeys` (`KBD-01`)
 
-- Maintain two independent stacks: `main_stack` and `alt_stack`, plus `modify_other_keys: TriStateLevel` (`unknown` | `known(0 | 1 | 2)` with `source_offset`).
-- Each stack is either `{ "status": "unknown" }` or `{ "status": "known", "entries": [u8, ...], "overflowed": bool }`.
-  - Under `FreshTerminal`: `main_stack = known([], false)`, `alt_stack = known([], false)`, `modify_other_keys = known(0)`.
-  - Under `LateAttach`: `main_stack = unknown`, `alt_stack = unknown`, `modify_other_keys = unknown`.
-- Active screen is `alt_stack` when `modes.alternate_screen == Known(true)`, `main_stack` when `Known(false)`. If `alternate_screen == Unknown`, any Kitty stack sequence sets **both** `main_stack` and `alt_stack` to `unknown`.
+- Maintain two independent stacks (`main_stack`, `alt_stack`) plus `modify_other_keys`:
+  - Stack shape: `{ "status": "known", "entries": [u8, ...], "overflowed": bool, "source_offset": nullable offset }` or `{ "status": "unknown", "source_offset": nullable offset }`.
+  - `modify_other_keys` shape: `{ "value": { "status": "known", "level": 0|1|2 } | { "status": "unknown" }, "source_offset": nullable offset }`.
+  - Under `FreshTerminal`: `main_stack = known([], false, null)`, `alt_stack = known([], false, null)`, `modify_other_keys = known(0, null)`.
+  - Under `LateAttach`: `main_stack = unknown(null)`, `alt_stack = unknown(null)`, `modify_other_keys = unknown(null)`.
+- Active screen is `alt_stack` when `modes.alternate_screen.value == Known(true)`, `main_stack` when `Known(false)`. If `alternate_screen.value == Unknown`, any recognized Kitty stack sequence sets **both** `main_stack` and `alt_stack` to `unknown(Some(seq_start))`.
 - Recognized sequences (`had_embedded_c0_or_del == false`, no intermediates, no subparameters):
-  - **Push (`CSI > flags u`):** 0 params (`flags = 0`) or 1 clean param `flags <= 31`. If stack is `known`: if `entries.len() == max_keyboard_stack_depth`, drop `entries[0]` and set `overflowed = true`; push `flags`.
-  - **Pop (`CSI < count u`):** 0 params or `count == 0` -> `count = 1`; 1 clean param `count`. If stack is `known`: if `count > entries.len()` and `overflowed == true`, transition stack to `unknown` (underflow past evicted history); otherwise pop `min(count, entries.len())` entries.
-  - **Set/Modify (`CSI = flags ; mode u`):** 1 or 2 clean params (`flags <= 31`, `mode` omitted -> `1`, else `mode` in `{1, 2, 3}`). If stack is `known`: if `entries.is_empty()`, push `0`; let `top = entries.last_mut()`:
-    - `mode == 1`: `*top = flags`
-    - `mode == 2`: `*top |= flags`
-    - `mode == 3`: `*top &= !flags`
+  - **Push (`CSI > flags u`):** 0 params (`flags = 0`) or 1 clean param `flags <= 31`. If active stack is `known`: if `entries.len() == max_keyboard_stack_depth`, drop `entries[0]` and set `overflowed = true`; push `flags`; set `source_offset = Some(seq_start)`.
+  - **Pop (`CSI < count u`):** 0 params or `count == 0` -> `count = 1`; 1 clean param `count`. If active stack is `known`: if `count > entries.len()` and `overflowed == true`, transition stack to `unknown(Some(seq_start))`; otherwise pop `min(count, entries.len())` entries and set `source_offset = Some(seq_start)`.
+  - **Set/Modify (`CSI = flags ; mode u`):** 1 or 2 clean params (`flags <= 31`, `mode` omitted -> `1`, else `mode` in `{1, 2, 3}`). If active stack is `known`: if `entries.is_empty()`, push `0`; let `top = entries.last_mut()`: `mode == 1` sets `*top = flags`, `mode == 2` sets `*top |= flags`, `mode == 3` sets `*top &= !flags`; set `source_offset = Some(seq_start)`.
   - **`modifyOtherKeys` (`CSI > 4 ; level m` or `CSI > 4 m`):** `level` omitted -> `0`, else `level` in `{0, 1, 2}`. Sets `modify_other_keys = known(level)` with `source_offset = Some(seq_start)`.
 
 ### 4.2 Gap and Reset Semantics (`KBD-02`)
 
-- `mark_gap()`: sets `main_stack`, `alt_stack`, and `modify_other_keys` to `unknown` (`source_offset = Some(current_offset)`).
-- `RIS` (`ESC c`, clean): resets `main_stack = known([], false)`, `alt_stack = known([], false)`, `modify_other_keys = known(0)`.
-- `DECSTR` (`CSI ! p`, clean): resets the active screen's stack (or both stacks if `alternate_screen == unknown`) to `known([], false)` and `modify_other_keys = known(0)`.
+- `mark_gap()`: sets `main_stack`, `alt_stack`, and `modify_other_keys` to `unknown` with `source_offset = Some(current_offset)`.
+- `RIS` (`ESC c`, clean): resets `main_stack = known([], false, Some(seq_start))`, `alt_stack = known([], false, Some(seq_start))`, `modify_other_keys = known(0, Some(seq_start))`.
+- `DECSTR` (`CSI ! p`, clean): resets the active screen's stack (or both stacks if `alternate_screen.value == Unknown`) to `known([], false, Some(seq_start))` and `modify_other_keys = known(0, Some(seq_start))`.
 
 ---
 
@@ -190,26 +211,20 @@ When replay is offered for `[selected_start, hwm)`:
 - Triggered on complete `OSC 0` or `OSC 2` events (`code` in `{0, 2}`).
 - Sanitization: decode UTF-8 strictly (replacing maximal ill-formed subparts with `U+FFFD`); strip all C0 (`0x00..=0x1F`), `DEL` (`0x7F`), UTF-8 C1 (`U+0080..=U+009F`), and bidi override scalars (`U+202A..=U+202E`, `U+2066..=U+2069`, `U+200E`, `U+200F`, `U+061C`).
 - Truncation: keep the longest prefix of valid UTF-8 scalars whose total byte length is `<= limits.max_title_bytes`. Set `truncated = true` iff any surviving scalar was dropped to satisfy `max_title_bytes`.
+- **`TitleUpdate` shape:** `{ text_bytes: Vec<u8> (lowercase hex in JSON), truncated: bool, source_offset: u64 }`.
 
 ### 5.2 Per-Viewer Coalescer (`TTL-02`)
 
-- `register_viewer(viewer_id: String, min_interval_ms: u64)`:
-  - Validates `min_interval_ms <= MAX_SAFE_CAPACITY` (`invalid_clock`), non-empty `viewer_id`, not already registered (`duplicate_viewer`), and active viewers `< limits.max_viewers` (`viewer_limit_exceeded`).
-- `unregister_viewer(viewer_id: &str)`: removes viewer state (no-op or `unknown_viewer` error -> returns `unknown_viewer` if absent).
-- **Backward clock refusal:** Each viewer tracks `last_clock_ms: Option<u64>`. Any `on_title(viewer_id, title, now_ms)` or `tick(viewer_id, now_ms)` with `now_ms < last_clock_ms` returns `backward_clock` atomically without mutating any viewer state.
-- **Delivery and coalescing:**
-  - Let `due = last_sent_ms.is_none() || (now_ms - last_sent_ms >= min_interval_ms)` (inclusive due time!).
-  - On `on_title(viewer_id, title, now_ms)`:
-    - Advance `last_clock_ms = Some(now_ms)`.
-    - If `last_delivered.as_ref() == Some(&title)`: clear `pending = None`, emit `delivered = None` (deduplicate consecutive identical titles).
-    - Else if `due`: emit `delivered = Some(title)`, set `last_delivered = Some(title)`, `last_sent_ms = Some(now_ms)`, `pending = None`.
-    - Else: store `pending = Some(title)`, emit `delivered = None`.
-  - On `tick(viewer_id, now_ms)`:
-    - Advance `last_clock_ms = Some(now_ms)`.
-    - If `pending` is `Some(t)` and `due`:
-      - If `last_delivered.as_ref() == Some(&t)`: clear `pending = None`, emit `delivered = None`.
-      - Else: emit `delivered = Some(t)`, set `last_delivered = Some(t)`, `last_sent_ms = Some(now_ms)`, `pending = None`.
-    - Else: emit `delivered = None`.
+- **`viewer_id` validation:** `viewer_id` is a UTF-8 string (text wrappers must reject unpaired UTF-16 surrogates) with `1 <= viewer_id.len() <= 128` UTF-8 bytes; otherwise return `invalid_viewer_id`.
+- `register_viewer(viewer_id, min_interval_ms)`: validates `viewer_id` (`invalid_viewer_id`), `min_interval_ms <= MAX_SAFE_CAPACITY` (`invalid_clock`), uniqueness (`duplicate_viewer`), and active viewers `< limits.max_viewers` (`viewer_limit_exceeded`).
+- `unregister_viewer(viewer_id)`: removes viewer state; returns `unknown_viewer` if absent.
+- `on_title(viewer_id, title, now_ms)` and `tick(viewer_id, now_ms)`:
+  - Validate `viewer_id` (`unknown_viewer` if unregistered) and `now_ms <= MAX_SAFE_CAPACITY` (`invalid_clock`).
+  - **Backward clock refusal:** If `last_clock_ms` is `Some(prev)` and `now_ms < prev`, return `backward_clock` atomically without mutating any viewer state.
+  - **Consecutive-duplicate equality:** Two `TitleUpdate` values are equal for duplicate suppression iff `a.text_bytes == b.text_bytes && a.truncated == b.truncated` (ignoring `source_offset`).
+  - Let `due = last_sent_ms.is_none() || (now_ms - last_sent_ms >= min_interval_ms)` (inclusive due time).
+  - On `on_title`: advance `last_clock_ms = Some(now_ms)`. If equal to `last_delivered`, set `pending = None`, emit `delivered = None`. Else if `due`, emit `delivered = Some(title)`, set `last_delivered = Some(title)`, `last_sent_ms = Some(now_ms)`, `pending = None`. Else store `pending = Some(title)`, emit `delivered = None`.
+  - On `tick`: advance `last_clock_ms = Some(now_ms)`. If `pending` is `Some(t)` and `due`: if equal to `last_delivered`, clear `pending = None`, emit `delivered = None`; else emit `delivered = Some(t)`, set `last_delivered = Some(t)`, `last_sent_ms = Some(now_ms)`, `pending = None`. Else emit `delivered = None`.
   - Both return `{ delivered: Option<TitleUpdate>, next_due_ms: Option<u64> }` where `next_due_ms` is computed per `DLIM-02` only when `pending.is_some()`.
 
 ---
@@ -221,23 +236,23 @@ When replay is offered for `[selected_start, hwm)`:
 - `InboundSplitter` tracks its own `u64` byte offset starting at `initial_offset` (default `0`), completely independent of outbound PTY stream offsets.
 - Obeys `CNT-04` (`offset_overflow` is call-atomic and excluded from chunk-partition invariance) and `DEC-14`/`DEC-15` (empty `feed(&[])` is a no-op; `finish()` is idempotent; `feed()` after `finish()` returns `stream_finished`).
 
-### 6.2 Marker Recognition, Prefix Buffering, Nesting, Cap, and EOF (`INB-02`)
+### 6.2 Marker Recognition, Longest-Suffix Mismatch Recovery, Nesting, Cap, and EOF (`INB-02`)
 
 - Recognizes exact 6-byte markers:
   - Start marker: `ESC [ 200 ~` (`1b 5b 32 30 30 7e`)
   - End marker: `ESC [ 201 ~` (`1b 5b 32 30 31 7e`)
+- **Longest-suffix prefix retention on mismatch:** In both `Keystroke` and `InPaste`/`InPasteDiscard` states, the splitter retains at most a 5-byte prefix matching a strict prefix of either marker (`\x1b`, `\x1b[`, `\x1b[2`, `\x1b[20`, `\x1b[200`, `\x1b[201`). When `prefix || b` is neither a marker nor a strict prefix of either marker, find the **longest suffix** of `prefix || b` that IS a strict prefix of either marker (possibly empty), emit the displaced leading bytes as keystrokes/payload (checking `max_inbound_paste_bytes` in `InPaste`), and retain only that longest suffix as the new `prefix` (e.g., `ESC ESC [ 200 ~` emits the first `ESC` and retains the second `ESC` so `ESC [ 200 ~` matches cleanly).
 - **Outside an active paste (`Keystroke` state):**
-  - Retains at most a 5-byte prefix matching a strict prefix of either marker (`\x1b`, `\x1b[`, `\x1b[2`, `\x1b[20`, `\x1b[200`, `\x1b[201`) across chunk boundaries.
-  - Non-marker bytes (and mismatched buffered prefixes) emit `InboundEvent::Keystrokes { range, bytes }` (adjacent contiguous keystroke spans may coalesce within one `feed()`).
+  - Displaced non-marker bytes emit `InboundEvent::Keystrokes { range, bytes }` (adjacent contiguous keystroke spans may coalesce within one `feed()`).
   - Complete `ESC [ 200 ~` enters `InPaste` with `frame_start = marker_start`.
-  - Complete `ESC [ 201 ~` outside a paste emits `InboundEvent::UnmatchedPasteEnd { range: [marker_start, marker_end) }` and stays in `Keystroke` state.
+  - Complete `ESC [ 201 ~` emits `InboundEvent::UnmatchedPasteEnd { range: [marker_start, marker_end) }` and stays in `Keystroke` state.
 - **Inside an active paste (`InPaste` / `InPasteDiscard` state):**
-  - Buffers at most a 5-byte marker prefix across chunk boundaries.
-  - Complete `ESC [ 200 ~` inside `InPaste`: sets `had_nested_start = true` and appends those 6 bytes to payload (subject to `max_inbound_paste_bytes`; if appending exceeds the cap, transitions to `InPasteDiscard`).
+  - Complete `ESC [ 200 ~` inside `InPaste`: sets `had_nested_start = true` and appends those 6 bytes to payload (if `payload.len() + 6 > max_inbound_paste_bytes`, clears payload and enters `InPasteDiscard`).
+  - Any payload byte(s) that would cause `payload.len() > max_inbound_paste_bytes`: clears retained payload immediately and enters `InPasteDiscard` (`O(1)` memory until `ESC [ 201 ~` or `finish()`).
   - Complete `ESC [ 201 ~`:
     - From `InPaste`: emits `InboundEvent::BracketedPaste { range: [frame_start, marker_end), payload, had_nested_start }` and returns to `Keystroke` state.
-    - From `InPasteDiscard`: emits `InboundEvent::PasteOverflow { range: [frame_start, marker_end) }` and returns to `Keystroke` state (subsequent bytes immediately parse as ordinary keystrokes).
-  - Payload bytes exceeding `limits.max_inbound_paste_bytes`: clear retained payload buffer immediately and enter `InPasteDiscard` (`O(1)` memory until `ESC [ 201 ~` or `finish()`).
+    - From `InPasteDiscard`: emits `InboundEvent::PasteOverflow { range: [frame_start, marker_end) }` and returns to `Keystroke` state.
 - **EOF (`finish()`):**
   - In `Keystroke` state: if a 1–5 byte incomplete marker prefix is buffered, flush it as `InboundEvent::Keystrokes { range, bytes }`.
-  - In `InPaste` or `InPasteDiscard`: emit `InboundEvent::IncompletePaste { range: [frame_start, eof), overflowed }` (no `BracketedPaste` event is emitted) and reset to `Keystroke` state.
+  - In `InPaste`: any buffered 1–5 byte incomplete marker prefix counts toward payload size at EOF (`overflowed = payload.len() + prefix.len() > limits.max_inbound_paste_bytes`). Emits `InboundEvent::IncompletePaste { range: [frame_start, eof), overflowed }` (no `BracketedPaste` event is emitted) and resets to `Keystroke` state.
+  - In `InPasteDiscard`: emits `InboundEvent::IncompletePaste { range: [frame_start, eof), overflowed: true }` and resets to `Keystroke` state.
