@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<meta charset="utf-8" />
+<title>Browser paste preview</title>
+<output>Pending</output>
+<script type="module">
+  import { Observer, assessPaste } from "../dist/index.js";
+  const encode = (text) => new TextEncoder().encode(text);
+  const observer = new Observer();
+  observer.feed(encode("\x1b[?2004h"));
+  const mode = { bracketed_paste: observer.modes.bracketed_paste.value };
+  const preview = assessPaste(encode("one\ntwo"), {}, mode);
+  if (
+    typeof process !== "undefined" ||
+    typeof Buffer !== "undefined" ||
+    preview.decision !== "allow" ||
+    preview.framing !== "bracketed" ||
+    preview.line_count !== 2
+  )
+    throw new Error("Unexpected browser preview");
+  document.querySelector("output").textContent = "PASS";
+</script>
