@@ -20,4 +20,4 @@ All notable changes to `termprims` are documented in this file.
 - **TypeScript (`bindings/typescript`):**
   - Zero-dependency, pure ES2022 browser-safe ESM implementation of Slice 1 and Slice 2 primitives with native unit and browser smoke tests.
 - **CI:**
-  - Dual-tree CI gating Rust (Linux, macOS, Windows), TypeScript (Node 20 and 22), and both v1 and v2 conformance suites across both adapters.
+  - Dual-tree CI gating Rust (Linux, macOS, Windows), TypeScript (Node 20 and 22), both v1 and v2 conformance suites across both adapters, and pinned `yamlprims` / `canonprims` host CLI validation for repository YAML and JSON.

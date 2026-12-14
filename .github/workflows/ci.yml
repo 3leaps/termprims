@@ -2,7 +2,7 @@
 
 name: CI
 
-on:
+"on":
   push:
     branches: [main]
   pull_request:
@@ -79,6 +79,14 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pinned yamlprims and canonprims CLIs
+        run: bash scripts/ci-install-prims-tools.sh
+
+      - name: Validate YAML and JSON with yamlprims and canonprims
+        env:
+          TERMPRIMS_PRIMS_TOOLS_REQUIRED: "1"
+        run: make yaml-check json-check
 
       - name: Validate conformance catalog, runner tests, and dual-tree adapters
         run: |

@@ -1,0 +1,12 @@
+# The canonprims CLI validates repository and conformance JSON for strict
+# RFC 8785 (JCS) validity through scripts/json-check.py. It is a host tool for
+# CI and release validation only: nothing built or shipped from this repository
+# depends on it.
+#
+# https://github.com/3leaps/canonprims/releases/tag/v0.2.0
+release 0.2.0
+d7a0ff15ed1f5f8915643fd0663e0df658e911fc03618e90a9978a8d2e8e1c69  canonprims-0.2.0-darwin-arm64.tar.gz
+9ec9ab253c2c18b21b4c323e4ba05c399d40cabba7946d18fe7a6f6cc2d98907  canonprims-0.2.0-linux-amd64.tar.gz
+a4ca59e021c2d05d194ba7d110c0a60ab27ee8b8f5623e858c324d67169fc004  canonprims-0.2.0-linux-arm64.tar.gz
+f526e340cedbc3fd0c9e12e218b1bb1dd7c0dce5c32ed9f6183486f4dbd187c9  canonprims-0.2.0-windows-amd64.zip
+d258d3caf6fafb0d8f17bb9fb4b4c824874484aacbdacad54f805be895c90e11  canonprims-0.2.0-windows-arm64.zip

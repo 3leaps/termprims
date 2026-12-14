@@ -3,11 +3,11 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check conformance-check conformance-rust conformance-both ts-check
+.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check yaml-check json-check conformance-check conformance-rust conformance-both ts-check
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 
-check: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-both ts-check
+check: fmt-check clippy test-rust deps-check version-check spec-check yaml-check json-check conformance-check conformance-both ts-check
 
 precommit: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-rust
 
@@ -30,6 +30,24 @@ version-check:
 
 spec-check:
 	python3 -I -c 'import json; json.load(open("docs/spec/decoder-transitions.json"))'
+
+yaml-check:
+	@if [ -n "$(TERMPRIMS_YAMLPRIMS_BIN)" ]; then \
+		python3 -I -B scripts/yaml-check.py; \
+	elif [ "$(TERMPRIMS_PRIMS_TOOLS_REQUIRED)" = "1" ]; then \
+		echo "error: TERMPRIMS_YAMLPRIMS_BIN is required when TERMPRIMS_PRIMS_TOOLS_REQUIRED=1" >&2; exit 1; \
+	else \
+		echo "yaml-check: skipping (set TERMPRIMS_YAMLPRIMS_BIN to absolute path of yamlprims CLI)"; \
+	fi
+
+json-check:
+	@if [ -n "$(TERMPRIMS_CANONPRIMS_BIN)" ]; then \
+		python3 -I -B scripts/json-check.py; \
+	elif [ "$(TERMPRIMS_PRIMS_TOOLS_REQUIRED)" = "1" ]; then \
+		echo "error: TERMPRIMS_CANONPRIMS_BIN is required when TERMPRIMS_PRIMS_TOOLS_REQUIRED=1" >&2; exit 1; \
+	else \
+		echo "json-check: skipping (set TERMPRIMS_CANONPRIMS_BIN to absolute path of canonprims CLI)"; \
+	fi
 
 conformance-check:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate

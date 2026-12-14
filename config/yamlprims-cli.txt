@@ -1,0 +1,11 @@
+# The yamlprims CLI validates workflow and repository YAML through
+# scripts/yaml-check.py. It is a host tool for CI and release validation only:
+# nothing built or shipped from this repository depends on it.
+#
+# https://github.com/3leaps/yamlprims/releases/tag/v0.3.1
+release 0.3.1
+b3a5be62ad37d95db37c4d845146532e5b094145ec0d625768ca9d0d6fd218fc  yamlprims-0.3.1-darwin-arm64.tar.gz
+8730a1053d288bab449e5446212c718731e5408eaaf0235475faa49c2eb81bc2  yamlprims-0.3.1-linux-amd64.tar.gz
+7efeb350c0d443171796f952056bf16e36876492730e2d19190c9d3386ef207e  yamlprims-0.3.1-linux-arm64.tar.gz
+0a99572cdb8d543d92e53f640316a897224462fbe9455a243c88cd179fd655eb  yamlprims-0.3.1-windows-amd64.zip
+4bb49a4fc6cb947f094c78dcaf10f80e6f7e83c7268ee958d623cc2a3d20158e  yamlprims-0.3.1-windows-arm64.zip
