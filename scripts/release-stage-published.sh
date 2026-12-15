@@ -91,6 +91,60 @@ for manifest in SHA256SUMS SHA512SUMS; do
 	' "$scratch/gpg.status" || die "$manifest OpenPGP signature not from committed signing subkey"
 done
 
+# Enforce complete 1-to-1 manifest coverage of every non-manifest, non-signature
+# staged asset in both SHA256SUMS and SHA512SUMS, including the npm tarball.
+python3 -I - "$stage" "$version" <<'PY'
+import pathlib
+import re
+import sys
+
+stage = pathlib.Path(sys.argv[1])
+version = sys.argv[2]
+exempt = {
+    "SHA256SUMS",
+    "SHA256SUMS.asc",
+    "SHA256SUMS.minisig",
+    "SHA512SUMS",
+    "SHA512SUMS.asc",
+    "SHA512SUMS.minisig",
+}
+
+def read_manifest_names(path: pathlib.Path, width: int) -> set[str]:
+    names: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or not re.fullmatch(f"[0-9a-f]{{{width}}}", digest):
+            sys.exit(f"error: malformed entry in {path.name}: {line!r}")
+        if "/" in name or "\\" in name or name in ("", ".", "..") or name in names:
+            sys.exit(f"error: invalid or duplicate asset name in {path.name}: {name!r}")
+        names.add(name)
+    return names
+
+actual_files: set[str] = set()
+for entry in stage.iterdir():
+    if entry.is_symlink() or not entry.is_file():
+        sys.exit(f"error: unexpected non-regular entry in staged release: {entry.name}")
+    if entry.name not in exempt:
+        actual_files.add(entry.name)
+
+sha256_names = read_manifest_names(stage / "SHA256SUMS", 64)
+sha512_names = read_manifest_names(stage / "SHA512SUMS", 128)
+
+if sha256_names != sha512_names:
+    sys.exit(
+        f"error: SHA256SUMS and SHA512SUMS inventory mismatch: "
+        f"only_256={sorted(sha256_names - sha512_names)}, only_512={sorted(sha512_names - sha256_names)}"
+    )
+if sha256_names != actual_files:
+    sys.exit(
+        f"error: staged release files do not match signed manifests: "
+        f"unlisted={sorted(actual_files - sha256_names)}, missing={sorted(sha256_names - actual_files)}"
+    )
+required_npm = f"3leaps-termprims-{version}.tgz"
+if required_npm not in sha256_names:
+    sys.exit(f"error: required npm tarball {required_npm} missing from signed manifests")
+PY
+
 (cd "$stage" && sha256sum --check SHA256SUMS && sha512sum --check SHA512SUMS)
 
 python3 -I - "$stage" "$version" <<'PY'

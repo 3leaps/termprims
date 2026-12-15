@@ -160,4 +160,6 @@ fi
 
 TERMPRIMS_REGISTRY_POLL_ATTEMPTS="${TERMPRIMS_REGISTRY_POLL_ATTEMPTS:-120}" \
 	TERMPRIMS_REGISTRY_POLL_SLEEP="${TERMPRIMS_REGISTRY_POLL_SLEEP:-15}" \
-	python3 -I -B "$root/scripts/release-verify-registries.py" --expect-provenance "$stage_dir" "$version" npm
+	python3 -I -B "$root/scripts/release-verify-registries.py" \
+	--expect-provenance --expected-commit "$expected_commit" \
+	"$stage_dir" "$version" npm

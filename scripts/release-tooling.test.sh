@@ -58,4 +58,69 @@ if [[ -n "${TERMPRIMS_YAMLPRIMS_BIN:-}" ]]; then
 	echo "[ok] test: release-workflow-pin"
 fi
 
+# 4. release-verify-registries.py requires staged .crate and checks DSSE SLSA bindings.
+python3 -I -B - "$work" <<'PY'
+import base64
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+
+work = pathlib.Path(sys.argv[1])
+empty_stage = work / "empty-stage"
+empty_stage.mkdir()
+
+res = subprocess.run(
+    ["python3", "-I", "-B", "scripts/release-verify-registries.py", str(empty_stage), "0.1.0", "crates"],
+    capture_output=True,
+    text=True,
+)
+assert res.returncode != 0 and "staged crate archive not found" in res.stderr, res.stderr
+
+spec = importlib.util.spec_from_file_location("rvr", "scripts/release-verify-registries.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+sha512_hex = "a" * 128
+commit = "b" * 40
+stmt = {
+    "predicateType": "https://slsa.dev/provenance/v1",
+    "subject": [{"name": "pkg:npm/%403leaps/termprims@0.1.0", "digest": {"sha512": sha512_hex}}],
+    "predicate": {
+        "buildDefinition": {
+            "externalParameters": {
+                "workflow": {
+                    "repository": "https://github.com/3leaps/termprims",
+                    "path": ".github/workflows/registry-publish.yml",
+                }
+            },
+            "resolvedDependencies": [{"digest": {"gitCommit": commit}}],
+        }
+    },
+}
+good_doc = {
+    "attestations": [{
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "bundle": {
+            "dsseEnvelope": {
+                "payload": base64.b64encode(json.dumps(stmt).encode()).decode(),
+                "signatures": [{"sig": "dummy"}],
+            }
+        },
+    }]
+}
+mod.verify_slsa_statement(good_doc, "0.1.0", sha512_hex, commit)
+
+# Predicate-only object without DSSE payload must fail.
+bad_doc = {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1"}]}
+try:
+    mod.verify_slsa_statement(bad_doc, "0.1.0", sha512_hex, commit)
+except SystemExit:
+    pass
+else:
+    raise AssertionError("predicate-only attestation should have been rejected")
+PY
+echo "[ok] test: release-verify-registries"
+
 echo "[ok] release-tooling.test.sh passed"
