@@ -3,11 +3,11 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check yaml-check json-check conformance-check conformance-rust conformance-both ts-check
+.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check yaml-check json-check anchors-check conformance-check conformance-rust conformance-both ts-check
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 
-check: fmt-check clippy test-rust deps-check version-check spec-check yaml-check json-check conformance-check conformance-both ts-check
+check: fmt-check clippy test-rust deps-check version-check spec-check yaml-check json-check anchors-check conformance-check conformance-both ts-check
 
 precommit: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-rust
 
@@ -47,6 +47,15 @@ json-check:
 		echo "error: TERMPRIMS_CANONPRIMS_BIN is required when TERMPRIMS_PRIMS_TOOLS_REQUIRED=1" >&2; exit 1; \
 	else \
 		echo "json-check: skipping (set TERMPRIMS_CANONPRIMS_BIN to absolute path of canonprims CLI)"; \
+	fi
+
+anchors-check:
+	@if [ -n "$(TERMPRIMS_DECERNOR_BIN)" ]; then \
+		bash scripts/validate-release-anchors.sh; \
+	elif [ "$(TERMPRIMS_PRIMS_TOOLS_REQUIRED)" = "1" ]; then \
+		echo "error: TERMPRIMS_DECERNOR_BIN is required when TERMPRIMS_PRIMS_TOOLS_REQUIRED=1" >&2; exit 1; \
+	else \
+		echo "anchors-check: skipping (set TERMPRIMS_DECERNOR_BIN to absolute path of decernor CLI)"; \
 	fi
 
 conformance-check:
