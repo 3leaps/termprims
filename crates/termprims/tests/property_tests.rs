@@ -7,10 +7,10 @@
 #![forbid(unsafe_code)]
 
 use termprims::{
-    assess_paste, prepare_paste, project_plain_text, sanitize_buffer, ByteRange, C1Mode, Event,
-    InitialKnowledge, InvalidUtf8Mode, Limits, ObservedPasteMode, PasteConfirmation, PasteDecision,
-    PasteFraming, PastePolicy, PasteReason, PasteRefusalCode, PreparePasteResult, SanitizePolicy,
-    StreamObserver, TriState, MAX_OFFSET,
+    assess_paste, prepare_paste, project_plain_text, sanitize_buffer, ByteRange, C1Mode,
+    CharPolicy, Event, InitialKnowledge, InvalidUtf8Mode, Limits, ObservedPasteMode,
+    PasteConfirmation, PasteDecision, PasteFraming, PastePolicy, PasteReason, PasteRefusalCode,
+    PreparePasteResult, SanitizePolicy, StreamObserver, TriState, MAX_OFFSET,
 };
 
 struct Rng(u64);
@@ -302,6 +302,42 @@ fn paste_del_and_offset_overflow_boundaries() {
     .unwrap();
     assert_eq!(res.decision, PasteDecision::Reject);
     assert_eq!(res.reasons, vec![PasteReason::ForbiddenC0Control]);
+
+    // Allow policy for bidi/invisible still records reason + affected_ranges (PST-04 parity with TS)
+    let allow_policy = PastePolicy {
+        bidi_policy: CharPolicy::Allow,
+        invisible_format_policy: CharPolicy::Allow,
+        ..PastePolicy::default()
+    };
+    let res_allow = assess_paste(
+        "a\u{202E}b\u{200B}c".as_bytes(),
+        allow_policy,
+        ObservedPasteMode {
+            bracketed_paste: TriState::Known(true),
+        },
+        limits,
+    )
+    .unwrap();
+    assert_eq!(res_allow.decision, PasteDecision::Allow);
+    assert_eq!(
+        res_allow.reasons,
+        vec![PasteReason::BidiOverride, PasteReason::InvisibleFormatChar]
+    );
+    assert_eq!(res_allow.affected_ranges.len(), 2);
+    assert_eq!(
+        (
+            res_allow.affected_ranges[0].start,
+            res_allow.affected_ranges[0].end
+        ),
+        (1, 4)
+    );
+    assert_eq!(
+        (
+            res_allow.affected_ranges[1].start,
+            res_allow.affected_ranges[1].end
+        ),
+        (5, 8)
+    );
 
     let mut obs = StreamObserver::with_origin(
         MAX_OFFSET - 2,
