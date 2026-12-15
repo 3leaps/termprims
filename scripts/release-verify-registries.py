@@ -98,15 +98,11 @@ def verify_slsa_statement(
             continue
         if expected_commit is not None:
             resolved = ((stmt.get("predicate") or {}).get("buildDefinition") or {}).get("resolvedDependencies") or []
-            expected_uri_prefix = f"git+{EXPECTED_REPO_URL}"
+            uri_pattern = re.compile(rf"^git\+{re.escape(EXPECTED_REPO_URL)}(?:\.git)?(?:@[^\s]+)?$")
             commit_ok = any(
                 isinstance(d, dict)
                 and isinstance(d.get("uri"), str)
-                and (
-                    d["uri"] == expected_uri_prefix
-                    or d["uri"].startswith(expected_uri_prefix + "@")
-                    or d["uri"].startswith(expected_uri_prefix + ".git")
-                )
+                and bool(uri_pattern.fullmatch(d["uri"]))
                 and (d.get("digest") or {}).get("gitCommit") == expected_commit
                 for d in resolved
             )

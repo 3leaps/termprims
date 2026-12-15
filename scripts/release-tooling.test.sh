@@ -117,17 +117,29 @@ good_doc = {
 }
 mod.verify_slsa_statement(good_doc, "0.1.0", sha512_hex, commit)
 
-# Predicate-only object without DSSE payload, empty sig, or wrong dependency URI must fail.
+# Predicate-only object without DSSE payload, empty sig, or noncanonical dependency URIs must fail.
+def make_doc(uri: str, sig: str = "dummy") -> dict:
+    s = json.loads(json.dumps(stmt))
+    s["predicate"]["buildDefinition"]["resolvedDependencies"][0]["uri"] = uri
+    return {
+        "attestations": [{
+            "predicateType": "https://slsa.dev/provenance/v1",
+            "bundle": {"dsseEnvelope": {
+                "payloadType": "application/vnd.in-toto+json",
+                "payload": base64.b64encode(json.dumps(s).encode()).decode(),
+                "signatures": [{"sig": sig}],
+            }},
+        }]
+    }
+
+mod.verify_slsa_statement(make_doc("git+https://github.com/3leaps/termprims.git@refs/tags/v0.1.0"), "0.1.0", sha512_hex, commit)
+
 for bad_doc in (
     {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1"}]},
-    {"attestations": [{
-        "predicateType": "https://slsa.dev/provenance/v1",
-        "bundle": {"dsseEnvelope": {
-            "payloadType": "application/vnd.in-toto+json",
-            "payload": base64.b64encode(json.dumps(stmt).encode()).decode(),
-            "signatures": [{"sig": ""}],
-        }},
-    }]},
+    make_doc("git+https://github.com/3leaps/termprims@refs/tags/v0.1.0", sig=""),
+    make_doc("git+https://github.com/3leaps/termprims.git-other@refs/tags/v0.1.0"),
+    make_doc("git+https://github.com/3leaps/termprims.github@refs/tags/v0.1.0"),
+    make_doc("git+https://github.com/3leaps/termprims-other@refs/tags/v0.1.0"),
 ):
     try:
         mod.verify_slsa_statement(bad_doc, "0.1.0", sha512_hex, commit)
@@ -137,5 +149,12 @@ for bad_doc in (
         raise AssertionError(f"invalid attestation should have been rejected: {bad_doc}")
 PY
 echo "[ok] test: release-verify-registries"
+
+# 5. Root README.md and crates/termprims/README.md must remain byte-identical.
+cmp -s README.md crates/termprims/README.md || {
+	echo "fail: crates/termprims/README.md differs from root README.md" >&2
+	exit 1
+}
+echo "[ok] test: crate-readme-sync"
 
 echo "[ok] release-tooling.test.sh passed"
