@@ -16,6 +16,8 @@ import subprocess
 import sys
 
 ENV = "TERMPRIMS_YAMLPRIMS_BIN"
+OIDC_WORKFLOW = ".github/workflows/registry-publish.yml"
+OIDC_JOBS = {"publish-npm": "publish-npm"}
 
 
 def resolve_bin() -> str:
@@ -64,9 +66,21 @@ def main() -> None:
         data = json.loads(dump.stdout.decode("utf-8"))
         if not isinstance(data, dict) or data.get("permissions") != {"contents": "read"}:
             sys.exit(f"error: {wf} must declare top-level permissions: contents: read")
+        if wf == OIDC_WORKFLOW:
+            trigger = data.get("on")
+            if not isinstance(trigger, dict) or set(trigger) != {"workflow_dispatch"}:
+                sys.exit(f"error: {wf} must trigger on workflow_dispatch only")
         for job_name, job in (data.get("jobs") or {}).items():
             perms = job.get("permissions") if isinstance(job, dict) else None
             if perms is None:
+                continue
+            if (
+                wf == OIDC_WORKFLOW
+                and job_name in OIDC_JOBS
+                and isinstance(job, dict)
+                and job.get("environment") == OIDC_JOBS[job_name]
+                and perms == {"contents": "read", "id-token": "write"}
+            ):
                 continue
             if not isinstance(perms, dict) or any(
                 str(v).strip().lower() not in ("read", "none") for v in perms.values()

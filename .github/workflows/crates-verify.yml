@@ -1,0 +1,85 @@
+# termprims credential-free crate package verification
+#
+# Dispatched by the maintainer with --ref vX.Y.Z to verify the crate archive
+# and record its SHA-256 digest as a workflow artifact. Read-only: no
+# credentials, no publication.
+
+name: Crate verification
+
+"on":
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: Crate to verify (entry of config/release/publishable-crates.txt)
+        required: true
+        default: termprims
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: 1.88.0
+
+jobs:
+  verify:
+    name: Verify tag and crate package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install pinned yamlprims, canonprims, and decernor CLIs
+        run: |
+          set -euo pipefail
+          bash scripts/ci-install-prims-tools.sh
+          tool_dir="$(mktemp -d "$RUNNER_TEMP/decernor.XXXXXX")"
+          name="$(awk '{print $2}' config/release/decernor-ci-sha256.txt)"
+          version="${name#decernor_}"
+          version="${version%%_*}"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            "https://github.com/3leaps/decernor/releases/download/v${version}/${name}" \
+            --output "$tool_dir/$name"
+          (cd "$tool_dir" && sha256sum --check "$GITHUB_WORKSPACE/config/release/decernor-ci-sha256.txt")
+          tar -xzf "$tool_dir/$name" -C "$tool_dir" decernor
+          chmod 0700 "$tool_dir/decernor"
+          echo "TERMPRIMS_DECERNOR_BIN=$tool_dir/decernor" >> "$GITHUB_ENV"
+
+      - name: Restore the annotated tag and verify it against the committed pin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TERMPRIMS_RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "dispatch with --ref vX.Y.Z" >&2; exit 1; }
+          ./scripts/release-restore-tag-ref.sh
+          ./scripts/release-validate-pin.sh
+          ./scripts/verify-pinned-tag.sh
+          python3 -I -B scripts/release-source-check.py "$(git rev-parse "refs/tags/$TERMPRIMS_RELEASE_TAG^{commit}")"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Verify the crate package (credential-free)
+        env:
+          TERMPRIMS_RELEASE_TAG: ${{ github.ref_name }}
+          CRATE: ${{ inputs.crate }}
+        run: scripts/ci-crate-verify.sh "$CRATE" "$RUNNER_TEMP/crate-verification"
+
+      - name: Upload the verified package and its record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crate-${{ inputs.crate }}
+          if-no-files-found: error
+          retention-days: 30
+          path: ${{ runner.temp }}/crate-verification/

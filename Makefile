@@ -3,11 +3,11 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := check
 
-.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check yaml-check json-check anchors-check conformance-check conformance-rust conformance-both ts-check
+.PHONY: check precommit test-rust clippy fmt-check deps-check version-check spec-check yaml-check json-check anchors-check workflow-pin-check release-source-check tooling-test surface-scan pack-npm-redirector conformance-check conformance-rust conformance-both ts-check
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 
-check: fmt-check clippy test-rust deps-check version-check spec-check yaml-check json-check anchors-check conformance-check conformance-both ts-check
+check: fmt-check clippy test-rust deps-check version-check spec-check yaml-check json-check anchors-check workflow-pin-check release-source-check tooling-test conformance-check conformance-both ts-check
 
 precommit: fmt-check clippy test-rust deps-check version-check spec-check conformance-check conformance-rust
 
@@ -57,6 +57,27 @@ anchors-check:
 	else \
 		echo "anchors-check: skipping (set TERMPRIMS_DECERNOR_BIN to absolute path of decernor CLI)"; \
 	fi
+
+workflow-pin-check:
+	@if [ -n "$(TERMPRIMS_YAMLPRIMS_BIN)" ]; then \
+		python3 -I -B scripts/release-workflow-pin.py check; \
+	elif [ "$(TERMPRIMS_PRIMS_TOOLS_REQUIRED)" = "1" ]; then \
+		echo "error: TERMPRIMS_YAMLPRIMS_BIN is required when TERMPRIMS_PRIMS_TOOLS_REQUIRED=1" >&2; exit 1; \
+	else \
+		echo "workflow-pin-check: skipping (set TERMPRIMS_YAMLPRIMS_BIN to absolute path of yamlprims CLI)"; \
+	fi
+
+release-source-check:
+	python3 -I -B scripts/release-source-check.py HEAD
+
+tooling-test:
+	bash scripts/release-tooling.test.sh
+
+surface-scan:
+	bash scripts/surface-scan.sh
+
+pack-npm-redirector:
+	bash scripts/pack-npm-redirector.sh dist/npm-redirector $(VERSION)
 
 conformance-check:
 	uv run --with jsonschema python3 conformance/runner/termprims_conformance.py validate
