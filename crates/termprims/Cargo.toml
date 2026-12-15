@@ -1,6 +1,6 @@
 [package]
 name = "termprims"
-description = "Portable terminal byte-stream interpretation, paste policy checks, and bounded output projection"
+description = "Portable terminal byte-stream interpretation, paste policy checks, bounded output projection, and detached-session replay"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,7 +8,19 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
-publish.workspace = true
+documentation = "https://docs.rs/termprims"
+readme = "../../README.md"
+keywords = ["terminal", "ansi", "vt500", "paste", "pty"]
+categories = ["command-line-interface", "parsing", "text-processing"]
+publish = true
+include = [
+    "Cargo.toml",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "NOTICE",
+    "src/**",
+    "tests/**",
+]
 
 [dependencies]
 

@@ -36,11 +36,11 @@ confirmation, and scheduling.
 
 ### Rust
 
-Add the crate from a local checkout (or pinned Git dependency):
+Add `termprims` to `Cargo.toml`:
 
 ```toml
 [dependencies]
-termprims = { path = "../termprims/crates/termprims" }
+termprims = "0.1.0"
 ```
 
 ```rust
@@ -89,14 +89,13 @@ fn main() -> Result<(), termprims::Error> {
 
 ### Browser-safe TypeScript / ESM
 
-Build the pure ESM package from a checkout:
+Install `@3leaps/termprims` (or build from a checkout with `npm --prefix bindings/typescript ci --ignore-scripts && npm --prefix bindings/typescript run build`):
 
 ```sh
-npm --prefix bindings/typescript ci --ignore-scripts
-npm --prefix bindings/typescript run build
+npm install @3leaps/termprims
 ```
 
-Import from `bindings/typescript/dist/index.js` directly in a browser module or Node:
+Import directly in a browser module, bundler, or Node:
 
 ```ts
 import {
@@ -104,7 +103,7 @@ import {
   assessPaste,
   preparePaste,
   projectPlainText,
-} from "./bindings/typescript/dist/index.js";
+} from "@3leaps/termprims";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const terminal = new Observer({ initial_knowledge: "LateAttach" });
