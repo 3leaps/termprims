@@ -7,7 +7,7 @@ bytes as `Uint8Array`. A stream position is a `bigint` and every range
 is half-open.
 
 ```ts
-import { Observer, assessPaste, preparePaste } from "termprims";
+import { Observer, assessPaste, preparePaste } from "@3leaps/termprims";
 
 const terminal = new Observer({ initial_knowledge: "LateAttach" });
 terminal.feed(new TextEncoder().encode("\x1b[?2004h"));
@@ -56,7 +56,7 @@ state. Set the generation in the host and use the same generation and source
 offset domain on reconnect. For example, given a fresh 80×24 terminal,
 
 ```ts
-import { SessionRing, filterLiveHandoff } from "termprims";
+import { SessionRing, filterLiveHandoff } from "@3leaps/termprims";
 
 const size = { cols: 80, rows: 24 };
 const session = new SessionRing({

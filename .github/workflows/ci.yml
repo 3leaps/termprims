@@ -52,6 +52,42 @@ jobs:
       - name: Format, clippy, test, deps-check, version-check, spec-check
         run: make fmt-check clippy test-rust deps-check version-check spec-check
 
+      - name: Verify crate packaging (Linux x64)
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo package --locked
+
+  rust-arm64:
+    name: rust (${{ matrix.target }})
+    # Same-repo only: fork PRs cannot use organization larger runners.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest-arm64-s
+            target: aarch64-unknown-linux-gnu
+          - runner: windows-latest-arm64-s
+            target: aarch64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # reviewed 2026-11-30 commit
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - name: Format, clippy, test, deps-check, version-check, spec-check
+        run: make fmt-check clippy test-rust deps-check version-check spec-check
+
   conformance:
     name: conformance (catalog + runner)
     runs-on: ubuntu-latest
@@ -148,3 +184,4 @@ jobs:
           npx tsc --noEmit
           npm run build
           npm test
+          npm pack --dry-run
