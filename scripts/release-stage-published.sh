@@ -38,10 +38,16 @@ trap 'gpgconf --homedir "$scratch/gpg" --kill all >/dev/null 2>&1 || true; rm -r
 state="$scratch/state.json"
 gh release view "$tag" --repo "$repo" --json tagName,targetCommitish,isDraft,assets >"$state"
 
+# GitHub defines targetCommitish as tag-creation input (often "main" on a
+# published release); commit identity comes from the verified annotated tag.
+# If targetCommitish is a 40-hex SHA, still require it to match the tag commit.
+release_target="$(jq -r '.targetCommitish // empty' "$state")"
 if [[ "$(jq -r .tagName "$state")" != "$tag" ||
-	"$(jq -r .targetCommitish "$state")" != "$commit" ||
 	"$(jq -r .isDraft "$state")" != "false" ]]; then
-	die 'GitHub release must be published (non-draft) at the verified tagged commit'
+	die 'GitHub release must be published (non-draft) for the verified tag'
+fi
+if [[ "$release_target" =~ ^[0-9a-f]{40}$ && "$release_target" != "$commit" ]]; then
+	die "GitHub release targetCommitish ($release_target) differs from verified tag commit ($commit)"
 fi
 
 stage="$scratch/stage"

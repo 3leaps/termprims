@@ -157,4 +157,40 @@ cmp -s README.md crates/termprims/README.md || {
 }
 echo "[ok] test: crate-readme-sync"
 
+# 6. release-stage-published.sh targetCommitish rule: accepts branch name (e.g. "main")
+# and matching 40-hex SHA, rejects mismatched 40-hex SHA or draft release.
+python3 -I -B - <<'PY'
+import re
+import subprocess
+
+script = open("scripts/release-stage-published.sh", encoding="utf-8").read()
+assert 'release_target="$(jq -r \'.targetCommitish // empty\' "$state")"' in script
+assert '[[ "$release_target" =~ ^[0-9a-f]{40}$ && "$release_target" != "$commit" ]]' in script
+
+# Exercise the exact bash predicate against branch-valued, matching-SHA, mismatched-SHA, and draft states.
+snippet = r'''
+set -euo pipefail
+tag="v0.1.0"
+commit="8d226de018a209f242cf8d5712987a11d1c8e7cd"
+check_state() {
+  local state="$1"
+  local release_target
+  release_target="$(jq -r '.targetCommitish // empty' <<<"$state")"
+  if [[ "$(jq -r .tagName <<<"$state")" != "$tag" || "$(jq -r .isDraft <<<"$state")" != "false" ]]; then
+    return 1
+  fi
+  if [[ "$release_target" =~ ^[0-9a-f]{40}$ && "$release_target" != "$commit" ]]; then
+    return 1
+  fi
+  return 0
+}
+check_state '{"tagName":"v0.1.0","targetCommitish":"main","isDraft":false}'
+check_state '{"tagName":"v0.1.0","targetCommitish":"8d226de018a209f242cf8d5712987a11d1c8e7cd","isDraft":false}'
+! check_state '{"tagName":"v0.1.0","targetCommitish":"0000000000000000000000000000000000000000","isDraft":false}'
+! check_state '{"tagName":"v0.1.0","targetCommitish":"main","isDraft":true}'
+'''
+subprocess.run(["bash", "-c", snippet], check=True)
+PY
+echo "[ok] test: stage-published-target-commitish"
+
 echo "[ok] release-tooling.test.sh passed"
