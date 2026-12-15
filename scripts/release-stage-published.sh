@@ -91,9 +91,11 @@ for manifest in SHA256SUMS SHA512SUMS; do
 	' "$scratch/gpg.status" || die "$manifest OpenPGP signature not from committed signing subkey"
 done
 
-# Enforce complete 1-to-1 manifest coverage of every non-manifest, non-signature
-# staged asset in both SHA256SUMS and SHA512SUMS, including the npm tarball.
+# Enforce complete 1-to-1 manifest coverage and directly hash every validated
+# regular file in Python against both SHA256SUMS and SHA512SUMS (avoids GNU
+# sha256sum stdin interpretation of "-" and works identically on macOS/Linux).
 python3 -I - "$stage" "$version" <<'PY'
+import hashlib
 import pathlib
 import re
 import sys
@@ -109,26 +111,36 @@ exempt = {
     "SHA512SUMS.minisig",
 }
 
-def read_manifest_names(path: pathlib.Path, width: int) -> set[str]:
-    names: set[str] = set()
+def read_manifest(path: pathlib.Path, width: int) -> dict[str, str]:
+    entries: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         digest, sep, name = line.partition("  ")
         if not sep or not re.fullmatch(f"[0-9a-f]{{{width}}}", digest):
             sys.exit(f"error: malformed entry in {path.name}: {line!r}")
-        if "/" in name or "\\" in name or name in ("", ".", "..") or name in names:
+        if (
+            "/" in name
+            or "\\" in name
+            or name in ("", ".", "..", "-")
+            or name.startswith("-")
+            or name in entries
+        ):
             sys.exit(f"error: invalid or duplicate asset name in {path.name}: {name!r}")
-        names.add(name)
-    return names
+        entries[name] = digest
+    return entries
 
 actual_files: set[str] = set()
 for entry in stage.iterdir():
     if entry.is_symlink() or not entry.is_file():
         sys.exit(f"error: unexpected non-regular entry in staged release: {entry.name}")
     if entry.name not in exempt:
+        if entry.name == "-" or entry.name.startswith("-"):
+            sys.exit(f"error: invalid asset filename in staged release: {entry.name!r}")
         actual_files.add(entry.name)
 
-sha256_names = read_manifest_names(stage / "SHA256SUMS", 64)
-sha512_names = read_manifest_names(stage / "SHA512SUMS", 128)
+sha256_map = read_manifest(stage / "SHA256SUMS", 64)
+sha512_map = read_manifest(stage / "SHA512SUMS", 128)
+sha256_names = set(sha256_map)
+sha512_names = set(sha512_map)
 
 if sha256_names != sha512_names:
     sys.exit(
@@ -143,9 +155,17 @@ if sha256_names != actual_files:
 required_npm = f"3leaps-termprims-{version}.tgz"
 if required_npm not in sha256_names:
     sys.exit(f"error: required npm tarball {required_npm} missing from signed manifests")
-PY
 
-(cd "$stage" && sha256sum --check SHA256SUMS && sha512sum --check SHA512SUMS)
+for name in sorted(actual_files):
+    asset = stage / name
+    if asset.is_symlink() or not asset.is_file():
+        sys.exit(f"error: non-regular staged asset: {name}")
+    raw = asset.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != sha256_map[name]:
+        sys.exit(f"error: SHA256SUMS digest mismatch for {name}")
+    if hashlib.sha512(raw).hexdigest() != sha512_map[name]:
+        sys.exit(f"error: SHA512SUMS digest mismatch for {name}")
+PY
 
 python3 -I - "$stage" "$version" <<'PY'
 import json

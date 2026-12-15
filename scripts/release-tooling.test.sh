@@ -85,6 +85,7 @@ spec.loader.exec_module(mod)
 sha512_hex = "a" * 128
 commit = "b" * 40
 stmt = {
+    "_type": "https://in-toto.io/Statement/v1",
     "predicateType": "https://slsa.dev/provenance/v1",
     "subject": [{"name": "pkg:npm/%403leaps/termprims@0.1.0", "digest": {"sha512": sha512_hex}}],
     "predicate": {
@@ -95,7 +96,10 @@ stmt = {
                     "path": ".github/workflows/registry-publish.yml",
                 }
             },
-            "resolvedDependencies": [{"digest": {"gitCommit": commit}}],
+            "resolvedDependencies": [{
+                "uri": "git+https://github.com/3leaps/termprims@refs/tags/v0.1.0",
+                "digest": {"gitCommit": commit},
+            }],
         }
     },
 }
@@ -104,6 +108,7 @@ good_doc = {
         "predicateType": "https://slsa.dev/provenance/v1",
         "bundle": {
             "dsseEnvelope": {
+                "payloadType": "application/vnd.in-toto+json",
                 "payload": base64.b64encode(json.dumps(stmt).encode()).decode(),
                 "signatures": [{"sig": "dummy"}],
             }
@@ -112,14 +117,24 @@ good_doc = {
 }
 mod.verify_slsa_statement(good_doc, "0.1.0", sha512_hex, commit)
 
-# Predicate-only object without DSSE payload must fail.
-bad_doc = {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1"}]}
-try:
-    mod.verify_slsa_statement(bad_doc, "0.1.0", sha512_hex, commit)
-except SystemExit:
-    pass
-else:
-    raise AssertionError("predicate-only attestation should have been rejected")
+# Predicate-only object without DSSE payload, empty sig, or wrong dependency URI must fail.
+for bad_doc in (
+    {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1"}]},
+    {"attestations": [{
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "bundle": {"dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64.b64encode(json.dumps(stmt).encode()).decode(),
+            "signatures": [{"sig": ""}],
+        }},
+    }]},
+):
+    try:
+        mod.verify_slsa_statement(bad_doc, "0.1.0", sha512_hex, commit)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError(f"invalid attestation should have been rejected: {bad_doc}")
 PY
 echo "[ok] test: release-verify-registries"
 

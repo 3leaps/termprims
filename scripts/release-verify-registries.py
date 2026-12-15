@@ -57,15 +57,27 @@ def verify_slsa_statement(
     for entry in slsa_entries:
         bundle = entry.get("bundle") or {}
         dsse = bundle.get("dsseEnvelope") or {}
+        if dsse.get("payloadType") != "application/vnd.in-toto+json":
+            continue
         payload_b64 = dsse.get("payload")
-        sigs = dsse.get("signatures") or []
-        if not isinstance(payload_b64, str) or not payload_b64 or not sigs:
+        sigs = dsse.get("signatures")
+        if (
+            not isinstance(payload_b64, str)
+            or not payload_b64
+            or not isinstance(sigs, list)
+            or not sigs
+            or not all(isinstance(s, dict) and isinstance(s.get("sig"), str) and bool(s["sig"].strip()) for s in sigs)
+        ):
             continue
         try:
             stmt = json.loads(base64.b64decode(payload_b64).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             continue
-        if stmt.get("predicateType") != "https://slsa.dev/provenance/v1":
+        if (
+            not isinstance(stmt, dict)
+            or stmt.get("_type") != "https://in-toto.io/Statement/v1"
+            or stmt.get("predicateType") != "https://slsa.dev/provenance/v1"
+        ):
             continue
         subjects = stmt.get("subject") or []
         expected_purl = f"pkg:npm/%403leaps/termprims@{version}"
@@ -86,8 +98,16 @@ def verify_slsa_statement(
             continue
         if expected_commit is not None:
             resolved = ((stmt.get("predicate") or {}).get("buildDefinition") or {}).get("resolvedDependencies") or []
+            expected_uri_prefix = f"git+{EXPECTED_REPO_URL}"
             commit_ok = any(
-                isinstance(d, dict) and (d.get("digest") or {}).get("gitCommit") == expected_commit
+                isinstance(d, dict)
+                and isinstance(d.get("uri"), str)
+                and (
+                    d["uri"] == expected_uri_prefix
+                    or d["uri"].startswith(expected_uri_prefix + "@")
+                    or d["uri"].startswith(expected_uri_prefix + ".git")
+                )
+                and (d.get("digest") or {}).get("gitCommit") == expected_commit
                 for d in resolved
             )
             if not commit_ok:
