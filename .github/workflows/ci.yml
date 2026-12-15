@@ -135,10 +135,10 @@ jobs:
           "$tool_dir/decernor" version
           echo "TERMPRIMS_DECERNOR_BIN=$tool_dir/decernor" >> "$GITHUB_ENV"
 
-      - name: Validate YAML, JSON, and release trust anchors
+      - name: Validate YAML, JSON, release trust anchors, workflow pins, release source, and tooling tests
         env:
           TERMPRIMS_PRIMS_TOOLS_REQUIRED: "1"
-        run: make yaml-check json-check anchors-check
+        run: make yaml-check json-check anchors-check workflow-pin-check release-source-check tooling-test
 
       - name: Validate conformance catalog, runner tests, and dual-tree adapters
         run: |
