@@ -323,22 +323,18 @@ pub fn assess_paste(
                     });
                     add_reason(PasteReason::ForbiddenC1Control, PasteDecision::Reject);
                 } else if is_bidi_override(cp) {
-                    if policy.bidi_policy != CharPolicy::Allow {
-                        let sev = match policy.bidi_policy {
-                            CharPolicy::Confirm => PasteDecision::Confirm,
-                            CharPolicy::Reject => PasteDecision::Reject,
-                            CharPolicy::Allow => PasteDecision::Allow,
-                        };
-                        affected.push(AffectedRange {
-                            start: i as u64,
-                            end: (i + len) as u64,
-                            reason: PasteReason::BidiOverride,
-                        });
-                        add_reason(PasteReason::BidiOverride, sev);
-                    }
-                } else if is_invisible_format_char(cp, i)
-                    && policy.invisible_format_policy != CharPolicy::Allow
-                {
+                    let sev = match policy.bidi_policy {
+                        CharPolicy::Confirm => PasteDecision::Confirm,
+                        CharPolicy::Reject => PasteDecision::Reject,
+                        CharPolicy::Allow => PasteDecision::Allow,
+                    };
+                    affected.push(AffectedRange {
+                        start: i as u64,
+                        end: (i + len) as u64,
+                        reason: PasteReason::BidiOverride,
+                    });
+                    add_reason(PasteReason::BidiOverride, sev);
+                } else if is_invisible_format_char(cp, i) {
                     let sev = match policy.invisible_format_policy {
                         CharPolicy::Confirm => PasteDecision::Confirm,
                         CharPolicy::Reject => PasteDecision::Reject,
