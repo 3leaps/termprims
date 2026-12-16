@@ -17,7 +17,9 @@ resolve_release_decernor() {
 	}
 	repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 	# Refuse any checker located inside the repository, any linked worktree, or
-	# git metadata directory before executing a single byte of it.
+	# git metadata directory (using filesystem identity os.path.samefile so
+	# case-insensitive volumes cannot bypass the check) before executing it.
+	# Fail closed if repository worktree/git-dir enumeration fails.
 	python3 -I - "$candidate" "$repo_root" <<'PY' || return 1
 import os
 import pathlib
@@ -31,29 +33,59 @@ if not stat.S_ISREG(st.st_mode) or (st.st_mode & stat.S_IWOTH):
     raise SystemExit("error: TERMPRIMS_DECERNOR_BIN must be a regular non-world-writable file")
 candidate = pathlib.Path(os.path.realpath(candidate_raw))
 repo_root = pathlib.Path(os.path.realpath(repo_raw))
+
+
+def same_or_within(path: pathlib.Path, target: pathlib.Path) -> bool:
+    p_low = str(path).lower().rstrip("/")
+    t_low = str(target).lower().rstrip("/")
+    if p_low == t_low or p_low.startswith(t_low + "/"):
+        return True
+    for cur in (path, *path.parents):
+        try:
+            if target.exists() and cur.exists() and os.path.samefile(cur, target):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 forbidden = {repo_root}
-res = subprocess.run(
-    ["git", "-C", str(repo_root), "worktree", "list", "--porcelain", "-z"],
-    capture_output=True,
-    check=False,
-)
-if res.returncode == 0:
-    for rec in res.stdout.split(b"\0"):
-        if rec.startswith(b"worktree "):
-            wt = rec[len(b"worktree ") :]
-            if wt:
-                forbidden.add(pathlib.Path(os.path.realpath(os.fsdecode(wt))))
-for flag in ("--git-dir", "--git-common-dir"):
-    gd = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "--path-format=absolute", flag],
+try:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), "worktree", "list", "--porcelain", "-z"],
         capture_output=True,
-        check=False,
+        check=True,
     )
-    if gd.returncode == 0 and gd.stdout.strip():
-        forbidden.add(pathlib.Path(os.path.realpath(gd.stdout.decode("utf-8").strip())))
+except (OSError, subprocess.CalledProcessError) as exc:
+    raise SystemExit(f"error: failed to enumerate repository worktrees: {exc}") from None
+
+found_wt = False
+for rec in res.stdout.split(b"\0"):
+    if rec.startswith(b"worktree "):
+        wt = rec[len(b"worktree ") :]
+        if not wt:
+            raise SystemExit("error: empty worktree entry from git worktree list")
+        found_wt = True
+        forbidden.add(pathlib.Path(os.path.realpath(os.fsdecode(wt))))
+if not found_wt:
+    raise SystemExit("error: no repository worktrees reported by git worktree list")
+
+for flag in ("--git-dir", "--git-common-dir"):
+    try:
+        gd = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--path-format=absolute", flag],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"error: failed to resolve repository {flag}: {exc}") from None
+    raw_dir = gd.stdout.decode("utf-8").strip()
+    if not raw_dir:
+        raise SystemExit(f"error: empty repository {flag}")
+    forbidden.add(pathlib.Path(os.path.realpath(raw_dir)))
 
 for root in forbidden:
-    if candidate == root or root in candidate.parents:
+    if same_or_within(candidate, root):
         raise SystemExit("error: TERMPRIMS_DECERNOR_BIN must live outside the repository and its worktrees")
 PY
 	short="$("$candidate" version)" || return 1

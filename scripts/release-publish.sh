@@ -189,17 +189,21 @@ jq -e --arg tag "$tag" --arg commit "$commit" --argjson id "$release_id" --argjs
 ' >/dev/null <<<"$pub_json" ||
 	post_fail "published release $tag failed id/tag/target_commitish/draft/immutable/prerelease verification"
 
-# Check releases/latest matches declared latest intent.
-latest_json=""
-if latest_json="$(release_gh api "repos/$TERMPRIMS_REPOSITORY/releases/latest" 2>/dev/null)"; then
-	latest_tag="$(jq -r '.tag_name // empty' <<<"$latest_json")"
+# Check releases/latest matches declared latest intent (fail closed on API errors;
+# only authoritative HTTP 404 counts as "no latest release" when latest==false).
+latest_err="$scratch/latest.err"
+if latest_json="$(release_gh api "repos/$TERMPRIMS_REPOSITORY/releases/latest" 2>"$latest_err")"; then
+	latest_tag="$(jq -r 'if (.tag_name | type) == "string" and (.tag_name | length) > 0 then .tag_name else empty end' <<<"$latest_json")"
+	[[ -n "$latest_tag" ]] || post_fail "releases/latest response missing valid tag_name"
 	if [[ "$latest" == "true" && "$latest_tag" != "$tag" ]]; then
 		post_fail "releases/latest is '$latest_tag', expected '$tag'"
 	elif [[ "$latest" == "false" && "$latest_tag" == "$tag" ]]; then
 		post_fail "releases/latest unexpectedly points to '$tag' (TERMPRIMS_RELEASE_LATEST=false)"
 	fi
-elif [[ "$latest" == "true" ]]; then
-	post_fail "could not verify releases/latest == $tag"
+elif [[ "$latest" == "false" ]] && grep -q 'HTTP 404' "$latest_err"; then
+	: # Authoritative 404: no latest release exists, consistent with latest=false.
+else
+	post_fail "could not verify releases/latest status: $(head -n 1 "$latest_err" 2>/dev/null || echo 'unknown error')"
 fi
 
 # Re-download published assets and verify exact byte match against the pre-publication record.

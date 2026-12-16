@@ -40,6 +40,48 @@ expect_fail_with 'must live outside the repository' \
 	exit 1
 }
 
+# Non-git repo root (failed worktree enumeration) fails closed before execution.
+nongit="$fixture_dir/nongit"
+mkdir -p "$nongit/scripts"
+cp "$root/scripts/release-decernor.sh" "$nongit/scripts/"
+expect_fail_with 'failed to enumerate repository worktrees' \
+	env TERMPRIMS_DECERNOR_BIN="$decernor" \
+	bash -c 'source "$1/scripts/release-decernor.sh" && resolve_release_decernor' _ "$nongit"
+
+# Case-insensitive filesystem identity check (when host filesystem folds case).
+upper_probe="$(python3 -I -c 'import os, pathlib, sys; p = pathlib.Path(sys.argv[1]); alt = p.parent / p.name.upper(); print(alt if alt.exists() and os.path.samefile(p, alt) else "")' "$repo_probe")"
+if [[ -n "$upper_probe" ]]; then
+	expect_fail_with 'must live outside the repository' \
+		env TERMPRIMS_DECERNOR_BIN="$upper_probe/fake-decernor" \
+		bash -c 'source "$1/scripts/release-decernor.sh" && resolve_release_decernor' _ "$repo_probe"
+	[[ ! -e "$fixture_dir/in-repo-executed" ]] || {
+		echo 'error: case-variant in-repo checker was executed' >&2
+		exit 1
+	}
+fi
+
+# install-release-anchors.sh: rollback preserves pre-existing files & lock contention fails closed.
+inst_stage="$fixture_dir/inst-stage"
+inst_dest="$fixture_dir/inst-dest"
+mkdir -p "$inst_stage" "$inst_dest"
+printf 'new-txt\n' >"$inst_stage/expected-fingerprints.txt"
+printf 'new-ndjson\n' >"$inst_stage/expected-fingerprints.ndjson"
+printf 'existing-txt\n' >"$inst_dest/expected-fingerprints.txt"
+expect_fail_with 'never overwritten' "$root/scripts/install-release-anchors.sh" "$inst_stage" "$inst_dest"
+[[ "$(cat "$inst_dest/expected-fingerprints.txt")" == "existing-txt" ]] || {
+	echo 'error: rollback deleted pre-existing anchor' >&2
+	exit 1
+}
+rm -f "$inst_dest/expected-fingerprints.txt"
+mkdir "$inst_dest/.install-anchors.lock"
+expect_fail_with 'already in progress' "$root/scripts/install-release-anchors.sh" "$inst_stage" "$inst_dest"
+rmdir "$inst_dest/.install-anchors.lock"
+expect_fail "$root/scripts/install-release-anchors.sh" "$inst_stage" "$inst_dest" false
+[[ ! -e "$inst_dest/expected-fingerprints.txt" && ! -e "$inst_dest/expected-fingerprints.ndjson" && ! -e "$inst_dest/.install-anchors.lock" ]] || {
+	echo 'error: rollback left files or lock behind after verify failure' >&2
+	exit 1
+}
+
 # 2. Pin export/validation + anchor derivation + install refusal on overwrite.
 repo="$fixture_dir/repo"
 fixture_repo "$repo" "0.1.2"

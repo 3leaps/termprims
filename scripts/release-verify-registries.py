@@ -31,16 +31,17 @@ import base64
 import calendar
 import dataclasses
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
 import pathlib
 import re
+import socket
+import ssl
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 EXPECTED_REPO = "3leaps/termprims"
 EXPECTED_REPO_URL = f"https://github.com/{EXPECTED_REPO}"
@@ -920,10 +921,6 @@ def read_manifest(path: pathlib.Path, width: int) -> dict[str, str]:
     return entries
 
 
-class RedirectRejectedError(ValueError):
-    """Raised when an HTTP redirect violates the registry destination policy."""
-
-
 def _is_non_public_ip(host: str) -> bool:
     try:
         addr = ipaddress.ip_address(host.strip("[]"))
@@ -978,55 +975,149 @@ def validate_destination_url(url: str, label: str, *, allow_loopback_http: bool 
     return parsed
 
 
-class ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
-    max_repeats = MAX_REDIRECTS + 1
-    max_redirections = MAX_REDIRECTS + 1
+def _resolve_validated_addrs(host: str, port: int, label: str, *, allow_loopback_http: bool) -> list[tuple[int, str]]:
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as err:
+        fail(f"{label}: DNS resolution failed for {host!r}: {err}")
+    addrs: list[tuple[int, str]] = []
+    seen: set[tuple[int, str]] = set()
+    for family, _, _, _, sockaddr in infos:
+        ip = sockaddr[0]
+        if allow_loopback_http:
+            if ip != "127.0.0.1":
+                fail(f"{label}: loopback target {host!r} resolved to non-loopback IP {ip!r}")
+        elif _is_non_public_ip(ip):
+            fail(f"{label}: host {host!r} resolved to non-public IP {ip!r}")
+        key = (family, ip)
+        if key not in seen:
+            seen.add(key)
+            addrs.append(key)
+    if not addrs:
+        fail(f"{label}: host {host!r} resolved to no addresses")
+    return addrs
 
-    def __init__(self, label: str, *, allow_loopback_http: bool, max_redirects: int = MAX_REDIRECTS):
-        super().__init__()
-        self._label = label
-        self._allow_loopback_http = allow_loopback_http
-        self._max_redirects = max_redirects
-        self._count = 0
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        self._count += 1
-        if self._count > self._max_redirects:
-            raise RedirectRejectedError(f"{self._label}: too many redirects (> {self._max_redirects})")
-        resolved = urllib.parse.urljoin(req.full_url, newurl)
+def _open_pinned_connection(
+    scheme: str,
+    host: str,
+    port: int,
+    deadline: float,
+    label: str,
+    *,
+    allow_loopback_http: bool,
+) -> http.client.HTTPConnection:
+    addrs = _resolve_validated_addrs(host, port, label, allow_loopback_http=allow_loopback_http)
+    last_exc: OSError | None = None
+    sock: socket.socket | None = None
+    for family, ip in addrs:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError(f"{label} exceeded transfer deadline before connect")
+        s = socket.socket(family, socket.SOCK_STREAM)
+        s.settimeout(rem)
         try:
-            validate_destination_url(
-                resolved,
-                f"{self._label} redirect",
-                allow_loopback_http=self._allow_loopback_http,
-            )
-        except SystemExit as exc:
-            raise RedirectRejectedError(str(exc)) from None
-        return super().redirect_request(req, fp, code, msg, headers, resolved)
-
-
-def _read_bounded(resp, *, max_bytes: int, deadline: float, label: str, url: str) -> bytes:
-    chunks: list[bytes] = []
-    total = 0
-    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
-    while True:
-        remaining_time = deadline - time.monotonic()
-        if remaining_time <= 0:
-            fail(f"{label} exceeded transfer deadline at {url}")
-        if sock is not None and hasattr(sock, "settimeout"):
-            try:
-                sock.settimeout(remaining_time)
-            except OSError:
-                pass
-        remaining = max_bytes - total + 1
-        chunk = resp.read(min(READ_CHUNK_BYTES, remaining))
-        if not chunk:
+            s.connect((ip, port))
+            sock = s
             break
-        total += len(chunk)
-        if total > max_bytes:
-            fail(f"{label} response exceeded size limit ({max_bytes} bytes) at {url}")
-        chunks.append(chunk)
-    return b"".join(chunks)
+        except OSError as exc:
+            s.close()
+            last_exc = exc
+    if sock is None:
+        raise last_exc or OSError(f"could not connect to {host}:{port}")
+
+    if scheme == "https":
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            sock.close()
+            raise TimeoutError(f"{label} exceeded transfer deadline before TLS handshake")
+        sock.settimeout(rem)
+        ctx = ssl.create_default_context()
+        try:
+            tls_sock = ctx.wrap_socket(sock, server_hostname=host)
+        except Exception:
+            sock.close()
+            raise
+        conn: http.client.HTTPConnection = http.client.HTTPSConnection(host, port, timeout=rem, context=ctx)
+        conn.sock = tls_sock
+        return conn
+
+    conn = http.client.HTTPConnection(host, port, timeout=max(0.1, deadline - time.monotonic()))
+    conn.sock = sock
+    return conn
+
+
+def _http_get_once(
+    url: str,
+    label: str,
+    headers: dict[str, str],
+    *,
+    allow_loopback_http: bool,
+    timeout: float,
+    max_bytes: int,
+) -> tuple[int, bytes]:
+    deadline = time.monotonic() + timeout
+    current_url = url
+    for hops in range(MAX_REDIRECTS + 1):
+        parsed = validate_destination_url(
+            current_url,
+            f"{label} redirect" if hops > 0 else label,
+            allow_loopback_http=allow_loopback_http,
+        )
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        target = parsed.path or "/"
+        if parsed.query:
+            target = f"{target}?{parsed.query}"
+        conn = _open_pinned_connection(
+            parsed.scheme,
+            parsed.hostname or "",
+            port,
+            deadline,
+            label,
+            allow_loopback_http=allow_loopback_http,
+        )
+        try:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError(f"{label} exceeded transfer deadline")
+            if conn.sock is not None:
+                conn.sock.settimeout(rem)
+            req_headers = dict(headers)
+            req_headers["Connection"] = "close"
+            conn.request("GET", target, headers=req_headers)
+            resp = conn.getresponse()
+            if resp.status in (301, 302, 303, 307, 308):
+                loc = resp.getheader("Location")
+                if not loc:
+                    fail(f"{label} redirect {resp.status} missing Location header")
+                if hops >= MAX_REDIRECTS:
+                    fail(f"{label}: too many redirects (> {MAX_REDIRECTS})")
+                current_url = urllib.parse.urljoin(current_url, loc)
+                # Close immediately without reading/draining any redirect body.
+                continue
+            if resp.status != 200:
+                return resp.status, b""
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    fail(f"{label} exceeded transfer deadline at {current_url}")
+                if conn.sock is not None:
+                    conn.sock.settimeout(rem)
+                to_read = min(READ_CHUNK_BYTES, max_bytes - total + 1)
+                chunk = resp.read1(to_read)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    fail(f"{label} response exceeded size limit ({max_bytes} bytes) at {current_url}")
+                chunks.append(chunk)
+            return 200, b"".join(chunks)
+        finally:
+            conn.close()
+    fail(f"{label}: too many redirects (> {MAX_REDIRECTS})")
+    return 0, b""
 
 
 def fetch_bytes_with_retry(
@@ -1035,33 +1126,36 @@ def fetch_bytes_with_retry(
     attempts: int,
     sleep_sec: float,
     accept: str | None = None,
-    timeout: int = 60,
+    timeout: float = 60.0,
     max_bytes: int = MAX_JSON_BYTES,
 ) -> bytes:
     parsed = validate_destination_url(url, label, allow_loopback_http=not is_ci_env())
     allow_loopback_http = parsed.scheme == "http" and not is_ci_env()
+    req_timeout = float(os.environ.get("TERMPRIMS_REGISTRY_REQUEST_TIMEOUT", str(timeout)))
+    if req_timeout <= 0:
+        fail("TERMPRIMS_REGISTRY_REQUEST_TIMEOUT must be positive")
     headers = {"User-Agent": "termprims-release-verify/0.1"}
     if accept is not None:
         headers["Accept"] = accept
     last_err = ""
     for attempt in range(1, attempts + 1):
-        opener = urllib.request.build_opener(
-            ValidatedRedirectHandler(label, allow_loopback_http=allow_loopback_http)
-        )
-        req = urllib.request.Request(url, headers=headers)
-        deadline = time.monotonic() + timeout
         try:
-            with opener.open(req, timeout=timeout) as resp:
-                return _read_bounded(resp, max_bytes=max_bytes, deadline=deadline, label=label, url=url)
-        except RedirectRejectedError as err:
-            fail(str(err).removeprefix("error: "))
-        except urllib.error.HTTPError as err:
-            last_err = f"HTTP {err.code}"
-            if err.code in RETRYABLE_HTTP_CODES and attempt < attempts:
+            status, data = _http_get_once(
+                url,
+                label,
+                headers,
+                allow_loopback_http=allow_loopback_http,
+                timeout=req_timeout,
+                max_bytes=max_bytes,
+            )
+            if status == 200:
+                return data
+            last_err = f"HTTP {status}"
+            if status in RETRYABLE_HTTP_CODES and attempt < attempts:
                 time.sleep(sleep_sec)
                 continue
             fail(f"{label} unavailable ({last_err}) at {url}")
-        except (urllib.error.URLError, OSError) as err:
+        except (TimeoutError, OSError, http.client.HTTPException) as err:
             last_err = str(err)
             if attempt < attempts:
                 time.sleep(sleep_sec)
@@ -1361,6 +1455,7 @@ def main() -> None:
     expect_flag = False
     bootstrap_flag = False
     expected_commit: str | None = None
+    crate_dir: pathlib.Path | None = None
     positional: list[str] = []
     while args:
         arg = args.pop(0)
@@ -1372,6 +1467,10 @@ def main() -> None:
             if not args or not re.fullmatch(r"[0-9a-f]{40}", args[0]):
                 fail("--expected-commit requires a 40-hex commit SHA")
             expected_commit = args.pop(0)
+        elif arg == "--crate-dir":
+            if not args:
+                fail("--crate-dir requires a directory path")
+            crate_dir = pathlib.Path(args.pop(0))
         elif arg.startswith("-"):
             fail(f"unknown option {arg!r}")
         else:
@@ -1386,7 +1485,7 @@ def main() -> None:
     if len(positional) not in (2, 3):
         fail(
             "usage: release-verify-registries.py [--expect-provenance | --bootstrap-no-provenance] "
-            "[--expected-commit SHA] STAGE_DIR VERSION [npm|crates|all]"
+            "[--expected-commit SHA] [--crate-dir DIR] STAGE_DIR VERSION [npm|crates|all]"
         )
     stage = pathlib.Path(positional[0])
     version = positional[1]
@@ -1416,7 +1515,7 @@ def main() -> None:
         crates_dl = os.environ.get("TERMPRIMS_CRATES_DL_URL", "https://static.crates.io").rstrip("/")
         validate_registry_base_url(crates_api, "crates.io API URL")
         validate_registry_base_url(crates_dl, "crates.io download URL")
-        verify_crates(stage, version, attempts, sleep_sec, crates_api, crates_dl)
+        verify_crates(crate_dir or stage, version, attempts, sleep_sec, crates_api, crates_dl)
 
 
 if __name__ == "__main__":

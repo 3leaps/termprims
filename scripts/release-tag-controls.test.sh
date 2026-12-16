@@ -111,4 +111,31 @@ expect_fail_with 'must be an annotated tag' \
 	env TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
 	"$repo/scripts/verify-pinned-tag.sh"
 
+# Signature by primary key (instead of committed signing subkey) is explicitly rejected.
+repo_pri="$fixture_dir/repo-primary"
+fixture_repo "$repo_pri" "$ver"
+pri_home="$fixture_dir/g3"
+mkdir -m 700 "$pri_home"
+gpg --homedir "$pri_home" --batch --pinentry-mode loopback --passphrase '' \
+	--quick-gen-key 'Synthetic primary-sign <synthetic@example.invalid>' ed25519 sign 1d >/dev/null 2>&1
+pri_fpr="$(gpg --homedir "$pri_home" --batch --with-colons --list-keys | awk -F: '$1=="fpr" {print $10; exit}')"
+gpg --homedir "$pri_home" --batch --pinentry-mode loopback --passphrase '' \
+	--quick-add-key "$pri_fpr" ed25519 sign 1d >/dev/null 2>&1
+sub_fpr="$(gpg --homedir "$pri_home" --batch --with-colons --with-subkey-fingerprint --list-keys |
+	awk -F: '$1=="sub" {s=1; next} s && $1=="fpr" {print $10; exit}')"
+gpg --homedir "$pri_home" --batch --armor --export-options export-minimal --export "${sub_fpr}!" \
+	>"$repo_pri/docs/security/release-signing-keys.asc"
+fixture_minisign_pub "$repo_pri/docs/security/termprims-minisign.pub" 11
+printf '%s\n' "$sub_fpr" >"$repo_pri/config/release/signing-subkey.txt"
+fixture_commit "$repo_pri" "add primary+subkey pins"
+TERMPRIMS_DECERNOR_BIN="$decernor" "$repo_pri/scripts/release-insert-anchors.sh" >/dev/null
+fixture_commit "$repo_pri" "add anchors"
+GNUPGHOME="$pri_home" GIT_COMMITTER_NAME="$tname" GIT_COMMITTER_EMAIL="$temail" \
+	git -C "$repo_pri" -c gpg.format=openpgp -c gpg.program=gpg -c gpg.openpgp.program=gpg \
+	tag -s -a -u "${pri_fpr}!" -m "signed by primary not subkey" "$tag" HEAD
+expect_fail_with 'not signed by the committed signing subkey' \
+	env TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
+	"$repo_pri/scripts/verify-pinned-tag.sh"
+gpgconf --homedir "$pri_home" --kill all >/dev/null 2>&1 || true
+
 echo '[ok] release-tag-controls'

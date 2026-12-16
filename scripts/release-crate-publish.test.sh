@@ -74,6 +74,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
+        elif self.path == "/ev/il/evilredir":
+            self.send_response(302)
+            self.send_header("Location", "http://example.com/downgrade")
+            self.end_headers()
+        elif self.path == "/lo/op/loopredir":
+            self.send_response(302)
+            self.send_header("Location", "/lo/op/loopredir")
+            self.end_headers()
         else:
             self.send_response(404)
             self.end_headers()
@@ -82,6 +90,7 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 t = threading.Thread(target=srv.serve_forever, daemon=True)
 t.start()
 try:
+    import os
     base = f"sparse+http://127.0.0.1:{srv.server_address[1]}/"
     r0 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.1"], capture_output=True, text=True)
     assert r0.returncode == 0 and r0.stdout.strip() == "a" * 64, (r0.returncode, r0.stdout, r0.stderr)
@@ -89,6 +98,17 @@ try:
     assert r1.returncode == 1, r1.returncode
     r3 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.0"], capture_output=True, text=True)
     assert r3.returncode == 3, r3.returncode
+    r_redir = subprocess.run(["python3", "-I", "-B", script, base, "evilredir", "0.1.0"], capture_output=True, text=True)
+    assert r_redir.returncode == 2 and "HTTPS" in r_redir.stderr, (r_redir.returncode, r_redir.stderr)
+    r_loop = subprocess.run(["python3", "-I", "-B", script, base, "loopredir", "0.1.0"], capture_output=True, text=True)
+    assert r_loop.returncode == 2 and "too many redirects" in r_loop.stderr, (r_loop.returncode, r_loop.stderr)
+    r_big = subprocess.run(
+        ["python3", "-I", "-B", script, base, "termprims", "0.1.1"],
+        env=dict(os.environ, TERMPRIMS_INDEX_MAX_BYTES="64"),
+        capture_output=True,
+        text=True,
+    )
+    assert r_big.returncode == 2 and "exceeded size limit" in r_big.stderr, (r_big.returncode, r_big.stderr)
 finally:
     srv.shutdown()
     srv.server_close()

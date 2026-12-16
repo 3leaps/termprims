@@ -154,6 +154,9 @@ def build_attestation_doc(
     stmt_commit: str = commit,
     integrated_time: int = 1780000000,
     corrupt_dsse: bool = False,
+    corrupt_set: bool = False,
+    corrupt_checkpoint: bool = False,
+    corrupt_merkle: bool = False,
 ) -> dict:
     cert_der = make_leaf_cert(san_uri)
     cert_b64 = base64.b64encode(cert_der).decode("ascii")
@@ -200,13 +203,23 @@ def build_attestation_doc(
     ).encode("utf-8")
     canon_b64 = base64.b64encode(rekor_body).decode("ascii")
     set_payload = json.dumps(
-        {"body": canon_b64, "integratedTime": integrated_time, "logID": rekor_log_id_hex, "logIndex": 0},
+        {"body": canon_b64, "integratedTime": integrated_time, "logID": rekor_log_id_hex, "logIndex": 1},
         separators=(",", ":"),
         sort_keys=True,
     ).encode("utf-8")
     set_sig = ecdsa_sign(rekor_priv, hashlib.sha256(set_payload).digest(), rvr.P256_P, rvr.P256_A, rvr.P256_N, rvr.P256_G, 0x66666)
-    root_hash = hashlib.sha256(b"\x00" + rekor_body).digest()
-    note_body = f"rekor.sigstore.dev - 1\n1\n{base64.b64encode(root_hash).decode('ascii')}"
+    if corrupt_set:
+        set_sig = set_sig[:-1] + bytes([set_sig[-1] ^ 0x01])
+    # Multi-leaf RFC 6962 Merkle tree: 3 leaves (indices 0, 1, 2); prove leaf 1.
+    h0 = hashlib.sha256(b"\x00leaf-0-synthetic").digest()
+    h1 = hashlib.sha256(b"\x00" + rekor_body).digest()
+    h2 = hashlib.sha256(b"\x00leaf-2-synthetic").digest()
+    h01 = hashlib.sha256(b"\x01" + h0 + h1).digest()
+    root_hash = hashlib.sha256(b"\x01" + h01 + h2).digest()
+    proof_hashes = [h0, h2]
+    if corrupt_merkle:
+        proof_hashes[0] = bytes([proof_hashes[0][0] ^ 0xFF]) + proof_hashes[0][1:]
+    note_body = f"rekor.sigstore.dev - 1\n3\n{base64.b64encode(root_hash).decode('ascii')}"
     cp_sig = ecdsa_sign(
         rekor_priv,
         hashlib.sha256((note_body + "\n").encode("utf-8")).digest(),
@@ -216,6 +229,8 @@ def build_attestation_doc(
         rvr.P256_G,
         0x77777,
     )
+    if corrupt_checkpoint:
+        cp_sig = cp_sig[:-1] + bytes([cp_sig[-1] ^ 0x01])
     key_hint = rekor_log_id_bytes[:4]
     checkpoint_env = f"{note_body}\n\n\u2014 rekor.sigstore.dev {base64.b64encode(key_hint + cp_sig).decode('ascii')}\n"
 
@@ -229,16 +244,16 @@ def build_attestation_doc(
                         "certificate": {"rawBytes": cert_b64},
                         "tlogEntries": [
                             {
-                                "logIndex": "0",
+                                "logIndex": "1",
                                 "integratedTime": str(integrated_time),
                                 "logId": {"keyId": rekor_log_id_b64},
                                 "canonicalizedBody": canon_b64,
                                 "inclusionPromise": {"signedEntryTimestamp": base64.b64encode(set_sig).decode("ascii")},
                                 "inclusionProof": {
-                                    "logIndex": 0,
-                                    "treeSize": 1,
+                                    "logIndex": 1,
+                                    "treeSize": 3,
                                     "rootHash": base64.b64encode(root_hash).decode("ascii"),
-                                    "hashes": [],
+                                    "hashes": [base64.b64encode(h).decode("ascii") for h in proof_hashes],
                                     "checkpoint": {"envelope": checkpoint_env},
                                 },
                             }
@@ -268,6 +283,7 @@ state = {
     "tgz_bytes": tgz_bytes,
     "crate_bytes": crate_bytes,
     "tgz_redirect": None,
+    "slow_tgz": False,
 }
 
 
@@ -312,6 +328,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_response(302)
                 self.send_header("Location", state["tgz_redirect"])
                 self.end_headers()
+                return
+            if state["slow_tgz"]:
+                import time as _time
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(state["tgz_bytes"])))
+                self.end_headers()
+                for idx in range(len(state["tgz_bytes"])):
+                    try:
+                        self.wfile.write(state["tgz_bytes"][idx : idx + 1])
+                        self.wfile.flush()
+                    except OSError:
+                        return
+                    _time.sleep(0.08)
                 return
             self.send_response(200)
             self.end_headers()
@@ -463,6 +492,105 @@ try:
     )
     assert res.returncode != 0 and "exceeded size limit" in res.stderr, res.stderr
     state["tgz_bytes"] = tgz_bytes
+
+    # 10. Multi-leaf Rekor SET, checkpoint signature, and Merkle inclusion proof corruptions are rejected.
+    for kw, needle in (
+        ({"corrupt_set": True}, "Rekor SET"),
+        ({"corrupt_checkpoint": True}, "Rekor checkpoint"),
+        ({"corrupt_merkle": True}, "Merkle root mismatch"),
+    ):
+        state["att_doc"] = build_attestation_doc(**kw)
+        res = subprocess.run(
+            ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and needle in res.stderr, (kw, res.stderr)
+    state["att_doc"] = build_attestation_doc()
+
+    # 11. Slow-progress trickle response exceeds overall transfer deadline.
+    state["slow_tgz"] = True
+    slow_env = dict(env, TERMPRIMS_REGISTRY_POLL_ATTEMPTS="1", TERMPRIMS_REGISTRY_REQUEST_TIMEOUT="0.35")
+    res = subprocess.run(
+        ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
+        env=slow_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0 and "deadline" in res.stderr.lower(), (res.returncode, res.stderr)
+    state["slow_tgz"] = False
+
+    # 12. Shell wrapper release-verify-registries.sh passes end-to-end for target=all with separate --crate-dir.
+    shell_res = subprocess.run(["bash", "-c", f'''
+set -euo pipefail
+source "{script_path.parent}/release-test-fixture.sh"
+decernor="$(fixture_decernor)"
+repo="{work}/shell-repo-e2e"
+ver="{version}"
+tag="v$ver"
+fixture_repo "$repo" "$ver"
+cp "{script_path.parent}/release-verify-registries.sh" "$repo/scripts/"
+cp "{script_path.parent}/release-verify-registries.py" "$repo/scripts/"
+cp "{script_path.parent}/release-crate-record.py" "$repo/scripts/"
+read -r primary subkey < <(fixture_keys "$fixture_dir/gpg")
+gpg --homedir "$fixture_dir/gpg" --batch --armor --export-options export-minimal --export "${{subkey}}!" \
+  >"$repo/docs/security/release-signing-keys.asc"
+printf '\\n\\n' | minisign -G -W -p "$repo/docs/security/termprims-minisign.pub" -s "$fixture_dir/ms.key" >/dev/null 2>&1
+printf '%s\\n' "$subkey" >"$repo/config/release/signing-subkey.txt"
+fixture_commit "$repo" "pins"
+TERMPRIMS_DECERNOR_BIN="$decernor" "$repo/scripts/release-insert-anchors.sh" >/dev/null
+fixture_commit "$repo" "anchors"
+identity="$(tr -d '\\r\\n' <"$repo/config/release/tagger-identity.txt")"
+tname="${{identity% <*}}"
+temail="${{identity#*<}}"
+temail="${{temail%>}}"
+GNUPGHOME="$fixture_dir/gpg" GIT_COMMITTER_NAME="$tname" GIT_COMMITTER_EMAIL="$temail" \
+  git -C "$repo" -c gpg.format=openpgp -c gpg.program=gpg -c gpg.openpgp.program=gpg \
+  tag -s -a -u "${{subkey}}!" -m "Release $ver" "$tag" HEAD
+obj="$(git -C "$repo" rev-parse "refs/tags/$tag")"
+cmt="$(git -C "$repo" rev-parse "refs/tags/$tag^{{commit}}")"
+pub="$fixture_dir/pub"
+mkdir -p "$pub" "$fixture_dir/crates"
+for name in LICENSE-APACHE LICENSE-MIT NOTICE "sbom-${{ver}}.cdx.json" "termprims-${{ver}}-src.tar.gz"; do
+  printf 'x-%s\\n' "$name" >"$pub/$name"
+done
+cp "{stage}/3leaps-termprims-{version}.tgz" "$pub/"
+cp "$repo/keys/expected-fingerprints.txt" "$pub/"
+cp "$repo/keys/expected-fingerprints.ndjson" "$pub/"
+cp "$repo/docs/security/release-signing-keys.asc" "$pub/termprims-release-signing-key.asc"
+cp "$repo/docs/security/termprims-minisign.pub" "$pub/termprims-minisign.pub"
+cp "$repo/docs/releases/$tag.md" "$pub/release-notes-$tag.md"
+TERMPRIMS_RELEASE_TAG="$tag" "$repo/scripts/generate-checksums.sh" "$pub" "$tag" >/dev/null
+for m in SHA256SUMS SHA512SUMS; do
+  minisign -S -s "$fixture_dir/ms.key" -m "$pub/$m" -x "$pub/$m.minisig" >/dev/null 2>&1
+  gpg --homedir "$fixture_dir/gpg" --batch --pinentry-mode loopback --passphrase '' --armor --detach-sign \
+    --local-user "${{subkey}}!" --output "$pub/$m.asc" "$pub/$m" >/dev/null 2>&1
+done
+cp "{stage}/termprims-{version}.crate" "$fixture_dir/crates/"
+python3 -I - "$fixture_dir/crates/termprims.identity.json" "$tag" "$obj" "$cmt" "$ver" "{crate_sha256}" <<'EOPY'
+import json, sys
+json.dump({{
+  "format": "termprims-crate-verification/v0",
+  "repository": "3leaps/termprims",
+  "tag": sys.argv[2],
+  "object": sys.argv[3],
+  "commit": sys.argv[4],
+  "crate": "termprims",
+  "version": sys.argv[5],
+  "cargo": "cargo 1.88.0",
+  "registry": "crates-io",
+  "sha256": sys.argv[6],
+  "run_id": "1",
+  "run_attempt": "1",
+}}, open(sys.argv[1], "w", encoding="utf-8"))
+EOPY
+TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
+  TERMPRIMS_NPM_REGISTRY_URL="{base}" TERMPRIMS_CRATES_API_URL="{base}" TERMPRIMS_CRATES_DL_URL="{base}" \
+  TERMPRIMS_REGISTRY_POLL_ATTEMPTS=1 TERMPRIMS_REGISTRY_POLL_SLEEP=0 \
+  "$repo/scripts/release-verify-registries.sh" --bootstrap-no-provenance --crate-dir "$fixture_dir/crates" "$pub" all
+'''], capture_output=True, text=True)
+    assert shell_res.returncode == 0 and "crates.io termprims@" in shell_res.stdout and "npm @3leaps/termprims@" in shell_res.stdout, (shell_res.returncode, shell_res.stdout, shell_res.stderr)
 finally:
     srv.shutdown()
     srv.server_close()

@@ -106,6 +106,13 @@ if [[ "$1" == api ]]; then
 		cat "$MOCK_STATE/published_release.json"
 		;;
 	repos/3leaps/termprims/releases/latest)
+		if [[ "${MOCK_LATEST_MODE:-ok}" == "404" ]]; then
+			echo "gh: Not Found (HTTP 404)" >&2
+			exit 1
+		elif [[ "${MOCK_LATEST_MODE:-ok}" == "500" ]]; then
+			echo "gh: Internal Server Error (HTTP 500)" >&2
+			exit 1
+		fi
 		printf '{"tag_name":"%s"}\n' "${MOCK_LATEST_TAG:-$MOCK_TAG}"
 		;;
 	*) exit 1 ;;
@@ -223,5 +230,22 @@ grep -q 'PUBLISHED_VERIFIED' <<<"$out"
 sed 's/"release_id": 777/"release_id": 999/' "$fixture_dir/verify.json" >"$fixture_dir/verify.tmp"
 mv "$fixture_dir/verify.tmp" "$fixture_dir/verify.json"
 expect_fail_with 'differs from pre-publication verification record' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+
+# 10. latest=false controls: another tag OK, 404 OK, same tag rejected, HTTP 500 rejected.
+reset_state
+out="$(run_pub MOCK_LATEST_TAG=v0.1.1 TERMPRIMS_RELEASE_LATEST=false TERMPRIMS_RELEASE_PRERELEASE=false)"
+grep -q 'PUBLISHED_VERIFIED' <<<"$out"
+
+reset_state
+out="$(run_pub MOCK_LATEST_MODE=404 TERMPRIMS_RELEASE_LATEST=false TERMPRIMS_RELEASE_PRERELEASE=false)"
+grep -q 'PUBLISHED_VERIFIED' <<<"$out"
+
+reset_state
+expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' \
+	run_pub MOCK_LATEST_TAG="$tag" TERMPRIMS_RELEASE_LATEST=false TERMPRIMS_RELEASE_PRERELEASE=false
+
+reset_state
+expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' \
+	run_pub MOCK_LATEST_MODE=500 TERMPRIMS_RELEASE_LATEST=false TERMPRIMS_RELEASE_PRERELEASE=false
 
 echo '[ok] release-promotion-recovery'
