@@ -1,0 +1,211 @@
+# goneat tools configuration: host tools for development and the release
+# ceremony, with a recommended minimum for each. `make doctor`
+# (scripts/doctor.py) reports every tool's version against its minimum and
+# fails when one is missing, older, or unreadable. It reads each version with
+# the pattern in config/doctor-versions.txt rather than goneat's comparison,
+# which skips two-part versions such as jq-1.6 and minisign 0.12.
+#
+# Validate with: goneat doctor tools --config .goneat/tools.yaml --validate-config
+scopes:
+  release:
+    description: Host tools the maintainer release ceremony runs
+    tools: [git, gh, jq, python3, gpg, minisign, cargo, node, npm, uv]
+  dev:
+    description: Host tools for local development and make check
+    tools: [git, jq, python3, cargo, node, npm, uv]
+  dx:
+    description: Optional DX formatters and linters invoked by goneat assess
+    tools: [goneat, yamlfmt, yamllint, actionlint, shfmt, checkmake]
+tools:
+  git:
+    name: git
+    description: Version control; tags, ls-remote, and archive in the release scripts
+    kind: system
+    detect_command: git --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 2.38.0
+  gh:
+    name: gh
+    description: GitHub CLI; release drafts, run downloads, and verification reads
+    kind: system
+    detect_command: gh --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 2.40.0
+  jq:
+    name: jq
+    description: JSON processor in the release scripts (1.6 rejects keyword variable names)
+    kind: system
+    detect_command: jq --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 1.7.0
+  python3:
+    name: python3
+    description: Release, verification, and conformance scripts (3.11 or newer)
+    kind: system
+    detect_command: python3 --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 3.11.0
+  gpg:
+    name: gpg
+    description: OpenPGP tag and manifest signing and verification
+    kind: system
+    detect_command: gpg --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 2.2.0
+  minisign:
+    name: minisign
+    description: Release manifest signing and verification
+    kind: system
+    detect_command: minisign -v
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop]
+    version_scheme: semver
+    minimum_version: 0.11.0
+  cargo:
+    name: cargo
+    description: Rust toolchain package manager (MSRV 1.88.0)
+    kind: system
+    detect_command: cargo --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [manual]
+      linux: [manual]
+      windows: [manual]
+    version_scheme: semver
+    minimum_version: 1.88.0
+  node:
+    name: node
+    description: Node.js runtime for TypeScript tests and npm packaging
+    kind: system
+    detect_command: node --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 20.0.0
+  npm:
+    name: npm
+    description: npm CLI for TypeScript builds and tarball packing (OIDC workflow pins >= 11.5.1)
+    kind: system
+    detect_command: npm --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 10.0.0
+  uv:
+    name: uv
+    description: Isolated Python runner for conformance suite validation
+    kind: system
+    detect_command: uv --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop, winget]
+    version_scheme: semver
+    minimum_version: 0.5.0
+  goneat:
+    name: goneat
+    description: Developer experience, formatting, linting, and dependency policy CLI
+    kind: system
+    detect_command: goneat version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [manual]
+      linux: [manual]
+      windows: [manual]
+    version_scheme: semver
+    minimum_version: 0.6.11
+  yamlfmt:
+    name: yamlfmt
+    description: YAML formatter enforcing 2-space indent and 2-space inline comment padding
+    kind: system
+    detect_command: yamlfmt -version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop]
+    version_scheme: semver
+    minimum_version: 0.20.0
+  yamllint:
+    name: yamllint
+    description: Optional host YAML linter (dev/CI tool only; never linked or shipped)
+    kind: system
+    detect_command: yamllint --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [manual]
+      linux: [manual]
+      windows: [manual]
+    version_scheme: semver
+    minimum_version: 1.35.0
+  actionlint:
+    name: actionlint
+    description: GitHub Actions workflow linter
+    kind: system
+    detect_command: actionlint --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop]
+    version_scheme: semver
+    minimum_version: 1.7.0
+  shfmt:
+    name: shfmt
+    description: POSIX/Bash shell formatter
+    kind: system
+    detect_command: shfmt --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop]
+    version_scheme: semver
+    minimum_version: 3.10.0
+  checkmake:
+    name: checkmake
+    description: Makefile linter
+    kind: system
+    detect_command: checkmake --version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [brew]
+      linux: [brew]
+      windows: [scoop]
+    version_scheme: semver
+    minimum_version: 0.2.2

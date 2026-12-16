@@ -1,14 +1,8 @@
 # termprims cargo-deny configuration
 # Permissive licenses only; crates.io only; no OpenSSL or native-tls.
 
+# Check the full all-target workspace graph (required for goneat --licenses).
 [graph]
-targets = [
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "aarch64-apple-darwin",
-    "x86_64-pc-windows-msvc",
-    "aarch64-pc-windows-msvc",
-]
 all-features = true
 
 [advisories]

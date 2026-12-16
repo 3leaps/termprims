@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Verify that the committed release trust anchors are well-formed, match the
-# committed public signing keys via decernor, and that the repository contains
-# no risky private key material.
+# Verify that the committed release trust anchors are well-formed and match the
+# committed public signing keys via decernor, and optionally scan the repository
+# when run on the default repository paths.
 #
-# Requires TERMPRIMS_DECERNOR_BIN to be set to an absolute path to decernor >= 0.1.8.
+# Requires TERMPRIMS_DECERNOR_BIN (absolute, regular, non-symlink decernor >= 0.1.8).
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+# shellcheck source=scripts/release-decernor.sh
+source "$root/scripts/release-decernor.sh"
+resolve_release_decernor
+
+default_mode=0
+if [[ "$#" -eq 0 ]]; then
+	default_mode=1
+fi
 txt="${1:-$root/keys/expected-fingerprints.txt}"
 ndjson="${2:-$root/keys/expected-fingerprints.ndjson}"
 asc="${3:-$root/docs/security/release-signing-keys.asc}"
 pub="${4:-$root/docs/security/termprims-minisign.pub}"
-
-: "${TERMPRIMS_DECERNOR_BIN:?set TERMPRIMS_DECERNOR_BIN to the absolute path of decernor}"
-[[ "$TERMPRIMS_DECERNOR_BIN" == /* && -f "$TERMPRIMS_DECERNOR_BIN" && -x "$TERMPRIMS_DECERNOR_BIN" ]] || {
-	echo "error: TERMPRIMS_DECERNOR_BIN must be an executable absolute path: $TERMPRIMS_DECERNOR_BIN" >&2
-	exit 1
-}
 
 for file in "$txt" "$ndjson" "$asc" "$pub"; do
 	[[ -s "$file" && ! -L "$file" ]] || {
@@ -55,16 +57,18 @@ PY
 
 verify_out="$(mktemp)"
 trap 'rm -f "$verify_out"' EXIT
-"$TERMPRIMS_DECERNOR_BIN" fingerprint verify --anchors "$txt" --anchors-ndjson "$ndjson" \
+"$RELEASE_DECERNOR_BIN" fingerprint verify --anchors "$txt" --anchors-ndjson "$ndjson" \
 	--gpg "$asc" --minisign "$pub" >"$verify_out" || {
-	cat "$verify_out" >&2
-	echo 'error: decernor does not verify the public exports against the anchors' >&2
-	exit 1
-}
+		cat "$verify_out" >&2
+		echo 'error: decernor does not verify the public exports against the anchors' >&2
+		exit 1
+	}
 
-"$TERMPRIMS_DECERNOR_BIN" scan "$root" >/dev/null || {
-	echo 'error: decernor scan detected risky key material in repository' >&2
-	exit 1
-}
+if [[ "$default_mode" -eq 1 ]]; then
+	"$RELEASE_DECERNOR_BIN" scan "$root" >/dev/null || {
+		echo 'error: decernor scan detected risky key material in repository' >&2
+		exit 1
+	}
+fi
 
-echo '[ok] anchors-check (public exports verified against committed anchors + decernor scan clean)'
+echo '[ok] anchors-check (public exports verified against committed anchors)'

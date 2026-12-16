@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Validate repository and workflow YAML using the yamlprims host CLI.
 
-Requires TERMPRIMS_YAMLPRIMS_BIN to name an absolute path to the yamlprims
-binary (never a PATH lookup). Runs `yamlprims check --lint-yaml11` on all
-repository YAML files and verifies through `yamlprims dump --plain -` that
-every workflow under .github/workflows/ declares top-level
-`permissions: {contents: read}` and no job grants wider permissions.
+Requires TERMPRIMS_YAMLPRIMS_BIN to name an absolute non-symlink path to the
+yamlprims binary (never a PATH lookup). Runs `yamlprims check --lint-yaml11` on
+all repository YAML files (.github/workflows/*, .fulmen/repo.yaml,
+.goneat/*.yaml, .yamlfmt, .yamllint) and verifies through
+`yamlprims dump --plain -` that every workflow under .github/workflows/
+declares top-level `permissions: {contents: read}` and no job grants wider
+permissions except the environment-gated `publish-npm` job in
+`.github/workflows/registry-publish.yml`.
 """
 
 import glob
@@ -26,18 +29,19 @@ def resolve_bin() -> str:
         sys.exit(f"error: {ENV} is required (absolute path to yamlprims CLI)")
     if not os.path.isabs(candidate):
         sys.exit(f"error: {ENV} must be an absolute path: {candidate!r}")
-    resolved = os.path.realpath(candidate)
-    if not os.path.isfile(resolved):
-        sys.exit(f"error: {ENV} does not name a regular file: {candidate!r}")
-    return resolved
+    if os.path.islink(candidate) or not os.path.isfile(candidate):
+        sys.exit(f"error: {ENV} must name an executable regular file, not a symlink: {candidate!r}")
+    return candidate
 
 
 def main() -> None:
     binary = resolve_bin()
     workflows = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml"))
     yaml_files = [*workflows]
-    if os.path.isfile(".fulmen/repo.yaml"):
-        yaml_files.append(".fulmen/repo.yaml")
+    for extra in (".fulmen/repo.yaml", ".yamlfmt", ".yamllint"):
+        if os.path.isfile(extra):
+            yaml_files.append(extra)
+    yaml_files.extend(sorted(glob.glob(".goneat/*.yml") + glob.glob(".goneat/*.yaml")))
     if not yaml_files:
         sys.exit("error: no YAML files found to validate")
 

@@ -1,0 +1,21 @@
+# yamlfmt configuration for termprims
+# Enforces 2-space indentation and 2-space inline comment padding
+# aligned with .yamllint, .editorconfig, and goneat.
+
+formatter:
+  type: basic
+  indent: 2
+  line_ending: lf
+  pad_line_comments: 2
+  retain_line_breaks_single: true
+
+exclude:
+  - node_modules/**
+  - bindings/typescript/node_modules/**
+  - bindings/typescript/dist/**
+  - vendor/**
+  - .git/**
+  - dist/**
+  - bin/**
+  - target/**
+  - .plans/**
