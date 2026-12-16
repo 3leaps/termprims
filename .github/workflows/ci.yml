@@ -135,6 +135,11 @@ jobs:
           "$tool_dir/decernor" version
           echo "TERMPRIMS_DECERNOR_BIN=$tool_dir/decernor" >> "$GITHUB_ENV"
 
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+
       - name: Validate YAML, JSON, release trust anchors, workflow pins, release source, and tooling tests
         env:
           TERMPRIMS_PRIMS_TOOLS_REQUIRED: "1"

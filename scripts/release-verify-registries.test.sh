@@ -592,7 +592,8 @@ json.dump({{
   "run_attempt": "1",
 }}, open(sys.argv[1], "w", encoding="utf-8"))
 EOPY
-TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
+env -u CI -u GITHUB_ACTIONS \
+  TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
   TERMPRIMS_NPM_REGISTRY_URL="{base}" TERMPRIMS_CRATES_API_URL="{base}" TERMPRIMS_CRATES_DL_URL="{base}" \
   TERMPRIMS_REGISTRY_POLL_ATTEMPTS=1 TERMPRIMS_REGISTRY_POLL_SLEEP=0 \
   "$repo/scripts/release-verify-registries.sh" --bootstrap-no-provenance --crate-dir "$fixture_dir/crates" "$pub" all

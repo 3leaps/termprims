@@ -92,19 +92,22 @@ t.start()
 try:
     import os
     base = f"sparse+http://127.0.0.1:{srv.server_address[1]}/"
-    r0 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.1"], capture_output=True, text=True)
+    clean_env = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS")}
+    r0 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.1"], env=clean_env, capture_output=True, text=True)
     assert r0.returncode == 0 and r0.stdout.strip() == "a" * 64, (r0.returncode, r0.stdout, r0.stderr)
-    r1 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.2"], capture_output=True, text=True)
+    r_ci = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.1"], env=dict(clean_env, CI="true"), capture_output=True, text=True)
+    assert r_ci.returncode == 2 and "HTTPS" in r_ci.stderr, (r_ci.returncode, r_ci.stderr)
+    r1 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.2"], env=clean_env, capture_output=True, text=True)
     assert r1.returncode == 1, r1.returncode
-    r3 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.0"], capture_output=True, text=True)
+    r3 = subprocess.run(["python3", "-I", "-B", script, base, "termprims", "0.1.0"], env=clean_env, capture_output=True, text=True)
     assert r3.returncode == 3, r3.returncode
-    r_redir = subprocess.run(["python3", "-I", "-B", script, base, "evilredir", "0.1.0"], capture_output=True, text=True)
+    r_redir = subprocess.run(["python3", "-I", "-B", script, base, "evilredir", "0.1.0"], env=clean_env, capture_output=True, text=True)
     assert r_redir.returncode == 2 and "HTTPS" in r_redir.stderr, (r_redir.returncode, r_redir.stderr)
-    r_loop = subprocess.run(["python3", "-I", "-B", script, base, "loopredir", "0.1.0"], capture_output=True, text=True)
+    r_loop = subprocess.run(["python3", "-I", "-B", script, base, "loopredir", "0.1.0"], env=clean_env, capture_output=True, text=True)
     assert r_loop.returncode == 2 and "too many redirects" in r_loop.stderr, (r_loop.returncode, r_loop.stderr)
     r_big = subprocess.run(
         ["python3", "-I", "-B", script, base, "termprims", "0.1.1"],
-        env=dict(os.environ, TERMPRIMS_INDEX_MAX_BYTES="64"),
+        env=dict(clean_env, TERMPRIMS_INDEX_MAX_BYTES="64"),
         capture_output=True,
         text=True,
     )
@@ -112,6 +115,7 @@ try:
     # CGNAT non-global destination rejected.
     r_cgnat = subprocess.run(
         ["python3", "-I", "-B", script, "sparse+https://100.64.0.1/", "termprims", "0.1.1"],
+        env=clean_env,
         capture_output=True,
         text=True,
     )
@@ -148,7 +152,7 @@ try:
     t0 = time.monotonic()
     r_slow = subprocess.run(
         ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{tport}/", "termprims", "0.1.1"],
-        env=dict(os.environ, TERMPRIMS_INDEX_TIMEOUT="0.15"),
+        env=dict(clean_env, TERMPRIMS_INDEX_TIMEOUT="0.15"),
         capture_output=True,
         text=True,
     )
@@ -190,6 +194,7 @@ try:
         threading.Thread(target=_serve_cl_pair, daemon=True).start()
         r_idx = subprocess.run(
             ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{cl_port}/", "termprims", "0.1.1"],
+            env=clean_env,
             capture_output=True,
             text=True,
         )
@@ -205,6 +210,7 @@ try:
                 "--attempts", "1",
                 "--sleep", "0",
             ],
+            env=clean_env,
             capture_output=True,
             text=True,
         )
@@ -213,18 +219,21 @@ try:
     # release_http.py CLI rejects HTTP downgrade, CGNAT, and oversize responses.
     r_cli_http = subprocess.run(
         ["python3", "-I", "-B", http_cli, "--url", "http://example.com/x.crate", "--output", str(work_dir / "bad1.bin"), "--max-bytes", "1024", "--attempts", "1", "--sleep", "0"],
+        env=clean_env,
         capture_output=True,
         text=True,
     )
     assert r_cli_http.returncode != 0 and "HTTPS" in r_cli_http.stderr, r_cli_http.stderr
     r_cli_cgnat = subprocess.run(
         ["python3", "-I", "-B", http_cli, "--url", "https://100.64.0.1/x.crate", "--output", str(work_dir / "bad2.bin"), "--max-bytes", "1024", "--attempts", "1", "--sleep", "0"],
+        env=clean_env,
         capture_output=True,
         text=True,
     )
     assert r_cli_cgnat.returncode != 0 and "non-global" in r_cli_cgnat.stderr, r_cli_cgnat.stderr
     r_cli_big = subprocess.run(
         ["python3", "-I", "-B", http_cli, "--url", f"http://127.0.0.1:{srv.server_address[1]}/te/rm/termprims", "--output", str(work_dir / "bad3.bin"), "--max-bytes", "32", "--attempts", "1", "--sleep", "0"],
+        env=clean_env,
         capture_output=True,
         text=True,
     )
@@ -254,6 +263,7 @@ try:
         threading.Thread(target=_serve_trunc_pair, daemon=True).start()
         r_idx_trunc = subprocess.run(
             ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{trunc_port}/", "termprims", "0.1.1"],
+            env=clean_env,
             capture_output=True,
             text=True,
         )
@@ -269,6 +279,7 @@ try:
                 "--attempts", "1",
                 "--sleep", "0",
             ],
+            env=clean_env,
             capture_output=True,
             text=True,
         )
