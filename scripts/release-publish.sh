@@ -102,8 +102,6 @@ if parent_resolved == root or root in parent_resolved.parents:
 draft = json.loads(draft_raw)
 if draft.get("tag_name") != tag or draft.get("draft") is not True:
     sys.exit("error: REFUSED (STAGED_UNPUBLISHED): remote release is not a matching draft")
-if draft.get("target_commitish") != commit:
-    sys.exit(f"error: REFUSED (STAGED_UNPUBLISHED): draft target_commitish {draft.get('target_commitish')!r} != {commit!r}")
 
 notes_bytes = (directory / f"release-notes-{tag}.md").read_bytes()
 notes_sha256 = hashlib.sha256(notes_bytes).hexdigest()
@@ -178,17 +176,20 @@ post_fail() {
 
 require_published_anchor "$directory" || post_fail "remote tag no longer matches ceremony anchor"
 
+# Tag-object and peeled-commit identity were just re-verified via
+# require_published_anchor above; do not require GitHub's target_commitish
+# field to equal the peeled SHA (GitHub returns branch names such as "main"
+# for releases bound to an existing tag).
 pub_json="$(release_gh api "repos/$TERMPRIMS_REPOSITORY/releases/tags/$tag" 2>/dev/null)" ||
 	post_fail "could not read published release $tag"
-jq -e --arg tag "$tag" --arg commit "$commit" --argjson id "$release_id" --argjson want_pre "$prerelease" '
+jq -e --arg tag "$tag" --argjson id "$release_id" --argjson want_pre "$prerelease" '
 	.id == $id and
 	.tag_name == $tag and
-	.target_commitish == $commit and
 	.draft == false and
 	.immutable == true and
 	.prerelease == $want_pre
 ' >/dev/null <<<"$pub_json" ||
-	post_fail "published release $tag failed id/tag/target_commitish/draft/immutable/prerelease verification"
+	post_fail "published release $tag failed id/tag/draft/immutable/prerelease verification"
 
 # Check releases/latest matches declared latest intent (fail closed on API errors;
 # only authoritative HTTP 404 counts as "no latest release" when latest==false).

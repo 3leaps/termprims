@@ -121,7 +121,7 @@ if [[ "$1" == api ]]; then
 fi
 if [[ "$1" == release && "$2" == view ]]; then
 	assets="$(python3 -I -c 'import json, pathlib, sys; d = pathlib.Path(sys.argv[1]); print(json.dumps([{"name": p.name} for p in sorted(d.iterdir()) if p.is_file()]))' "$MOCK_REMOTE")"
-	printf '{"tagName":"%s","targetCommitish":"%s","isDraft":true,"assets":%s}\n' "$MOCK_TAG" "$MOCK_COMMIT" "$assets"
+	printf '{"tagName":"%s","targetCommitish":"main","isDraft":true,"assets":%s}\n' "$MOCK_TAG" "$assets"
 	exit 0
 fi
 if [[ "$1" == release && "$2" == download ]]; then
@@ -142,6 +142,9 @@ fi
 if [[ "$1" == release && "$2" == edit ]]; then
 	[[ -z "${MOCK_EDIT_FAIL:-}" ]] || exit 1
 	touch "$MOCK_STATE/promoted"
+	if [[ -n "${MOCK_POST_TAG_DRIFT:-}" ]]; then
+		git -C "$MOCK_ORIGIN" update-ref "refs/tags/$MOCK_TAG" "$MOCK_COMMIT"
+	fi
 	exit 0
 fi
 if [[ "$1" == release && "$2" == verify ]]; then
@@ -159,17 +162,18 @@ chmod +x "$fixture_dir/bin/gh"
 
 reset_state() {
 	rm -f "$fixture_dir/state/promoted" "$fixture_dir/verify.json"
+	git -C "$remote" update-ref "refs/tags/$tag" "$tag_obj"
 	cp "$dist"/* "$mock_remote/"
-	printf '[{"id":777,"tag_name":"%s","target_commitish":"%s","draft":true,"body":%s}]\n' \
-		"$tag" "$commit" "$notes_json" >"$fixture_dir/state/releases_list.json"
-	printf '{"id":777,"tag_name":"%s","target_commitish":"%s","draft":false,"immutable":true,"prerelease":false,"body":%s}\n' \
-		"$tag" "$commit" "$notes_json" >"$fixture_dir/state/published_release.json"
+	printf '[{"id":777,"tag_name":"%s","target_commitish":"main","draft":true,"body":%s}]\n' \
+		"$tag" "$notes_json" >"$fixture_dir/state/releases_list.json"
+	printf '{"id":777,"tag_name":"%s","target_commitish":"main","draft":false,"immutable":true,"prerelease":false,"body":%s}\n' \
+		"$tag" "$notes_json" >"$fixture_dir/state/published_release.json"
 }
 
 run_pub() {
 	env -u GH_HOST -u GH_REPO -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
 		PATH="$fixture_dir/bin:$PATH" \
-		MOCK_TAG="$tag" MOCK_COMMIT="$commit" MOCK_REMOTE="$mock_remote" MOCK_STATE="$fixture_dir/state" \
+		MOCK_TAG="$tag" MOCK_COMMIT="$commit" MOCK_ORIGIN="$remote" MOCK_REMOTE="$mock_remote" MOCK_STATE="$fixture_dir/state" \
 		TERMPRIMS_RELEASE_TAG="$tag" \
 		TERMPRIMS_GPG_SIGNING_FINGERPRINT="$primary" \
 		TERMPRIMS_DECERNOR_BIN="$decernor" \
@@ -188,8 +192,8 @@ expect_fail_with 'TERMPRIMS_RELEASE_LATEST must be explicit' run_pub
 
 # 3. Draft notes mismatch refused (STAGED_UNPUBLISHED).
 reset_state
-printf '[{"id":777,"tag_name":"%s","target_commitish":"%s","draft":true,"body":"tampered notes"}]\n' \
-	"$tag" "$commit" >"$fixture_dir/state/releases_list.json"
+printf '[{"id":777,"tag_name":"%s","target_commitish":"main","draft":true,"body":"tampered notes"}]\n' \
+	"$tag" >"$fixture_dir/state/releases_list.json"
 expect_fail_with 'remote draft body differs' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
 
 # 4. Promotion failure reports PUBLICATION_FAILED.
@@ -198,15 +202,13 @@ expect_fail_with 'PUBLICATION_FAILED' run_pub MOCK_EDIT_FAIL=1 TERMPRIMS_RELEASE
 
 # 5. Post-publish immutable==false reports PUBLISHED_VERIFICATION_FAILED.
 reset_state
-printf '{"id":777,"tag_name":"%s","target_commitish":"%s","draft":false,"immutable":false,"prerelease":false,"body":%s}\n' \
-	"$tag" "$commit" "$notes_json" >"$fixture_dir/state/published_release.json"
-expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
-
-# 5b. Post-publish target_commitish drift reports PUBLISHED_VERIFICATION_FAILED.
-reset_state
-printf '{"id":777,"tag_name":"%s","target_commitish":"0000000000000000000000000000000000000000","draft":false,"immutable":true,"prerelease":false,"body":%s}\n' \
+printf '{"id":777,"tag_name":"%s","target_commitish":"main","draft":false,"immutable":false,"prerelease":false,"body":%s}\n' \
 	"$tag" "$notes_json" >"$fixture_dir/state/published_release.json"
 expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+
+# 5b. Post-publish remote tag/anchor drift reports PUBLISHED_VERIFICATION_FAILED.
+reset_state
+expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub MOCK_POST_TAG_DRIFT=1 TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
 
 # 6. Post-publish asset tamper reports PUBLISHED_VERIFICATION_FAILED.
 reset_state

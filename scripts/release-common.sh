@@ -119,10 +119,8 @@ assert_exact_directory_inventory() (
 
 assert_github_release_state() (
 	local expected_assets_producer="$1" inventory_mode="${2:-exact}"
-	local tag repo_path tag_commit
+	local tag
 	tag="$(release_tag)"
-	repo_path="$(release_repo_root)"
-	tag_commit="$(git -C "$repo_path" rev-parse "refs/tags/${tag}^{}")"
 
 	if [[ -n "${GH_REPO+x}" ]]; then
 		echo "error: GH_REPO must be unset; repository authority is fixed" >&2
@@ -145,13 +143,15 @@ assert_github_release_state() (
 	expected="$(mktemp "${TMPDIR:-/tmp}/termprims-remote-expected.XXXXXX")"
 	actual="$(mktemp "${TMPDIR:-/tmp}/termprims-remote-actual.XXXXXX")"
 	trap 'rm -f "$state" "$expected" "$actual"' EXIT
+	# GitHub's targetCommitish is tag-creation metadata (often "main" for
+	# existing tags); tag-object and peeled-commit identity are verified
+	# cryptographically via require_published_anchor / release-verify-published-tag.sh.
 	release_gh release view "$tag" --repo "$TERMPRIMS_REPOSITORY" \
-		--json tagName,targetCommitish,isDraft,assets >"$state"
+		--json tagName,isDraft,assets >"$state"
 
 	if [[ "$(jq -r .tagName "$state")" != "$tag" ||
-		"$(jq -r .targetCommitish "$state")" != "$tag_commit" ||
 		"$(jq -r .isDraft "$state")" != "true" ]]; then
-		echo "error: GitHub release tag, target, or draft state mismatch" >&2
+		echo "error: GitHub release tag or draft state mismatch" >&2
 		return 1
 	fi
 	"$expected_assets_producer" | LC_ALL=C sort >"$expected"
