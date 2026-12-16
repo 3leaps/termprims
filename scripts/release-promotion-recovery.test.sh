@@ -195,6 +195,12 @@ printf '{"id":777,"tag_name":"%s","target_commitish":"%s","draft":false,"immutab
 	"$tag" "$commit" "$notes_json" >"$fixture_dir/state/published_release.json"
 expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
 
+# 5b. Post-publish target_commitish drift reports PUBLISHED_VERIFICATION_FAILED.
+reset_state
+printf '{"id":777,"tag_name":"%s","target_commitish":"0000000000000000000000000000000000000000","draft":false,"immutable":true,"prerelease":false,"body":%s}\n' \
+	"$tag" "$notes_json" >"$fixture_dir/state/published_release.json"
+expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+
 # 6. Post-publish asset tamper reports PUBLISHED_VERIFICATION_FAILED.
 reset_state
 expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' run_pub MOCK_POST_TAMPER=1 TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false

@@ -267,6 +267,7 @@ state = {
     "att_doc": build_attestation_doc(),
     "tgz_bytes": tgz_bytes,
     "crate_bytes": crate_bytes,
+    "tgz_redirect": None,
 }
 
 
@@ -306,6 +307,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(doc).encode("utf-8"))
         elif self.path == f"/@3leaps/termprims/-/termprims-{version}.tgz":
             if not self._gate("tgz"):
+                return
+            if state["tgz_redirect"] is not None:
+                self.send_response(302)
+                self.send_header("Location", state["tgz_redirect"])
+                self.end_headers()
                 return
             self.send_response(200)
             self.end_headers()
@@ -424,6 +430,39 @@ try:
         text=True,
     )
     assert res.returncode != 0 and "not accepted under GitHub Actions or CI" in res.stderr, res.stderr
+
+    # 8. Redirect to disallowed non-HTTPS or private-IP destination is rejected.
+    state["att_doc"] = build_attestation_doc()
+    for bad_redir in ("http://example.com/evil.tgz", "https://169.254.169.254/latest/meta-data"):
+        state["tgz_redirect"] = bad_redir
+        res = subprocess.run(
+            ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and "redirect" in res.stderr, (bad_redir, res.stderr)
+    # Redirect loop (> MAX_REDIRECTS) is rejected.
+    state["tgz_redirect"] = f"{base}/@3leaps/termprims/-/termprims-{version}.tgz"
+    res = subprocess.run(
+        ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0 and "too many redirects" in res.stderr, res.stderr
+    state["tgz_redirect"] = None
+
+    # 9. Oversize tarball response exceeds staged byte bound and is rejected before full read.
+    state["tgz_bytes"] = tgz_bytes + b"X" * 1024
+    res = subprocess.run(
+        ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0 and "exceeded size limit" in res.stderr, res.stderr
+    state["tgz_bytes"] = tgz_bytes
 finally:
     srv.shutdown()
     srv.server_close()

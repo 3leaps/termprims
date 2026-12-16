@@ -179,14 +179,15 @@ require_published_anchor "$directory" || post_fail "remote tag no longer matches
 
 pub_json="$(release_gh api "repos/$TERMPRIMS_REPOSITORY/releases/tags/$tag" 2>/dev/null)" ||
 	post_fail "could not read published release $tag"
-jq -e --arg tag "$tag" --argjson id "$release_id" --argjson want_pre "$prerelease" '
+jq -e --arg tag "$tag" --arg commit "$commit" --argjson id "$release_id" --argjson want_pre "$prerelease" '
 	.id == $id and
 	.tag_name == $tag and
+	.target_commitish == $commit and
 	.draft == false and
 	.immutable == true and
 	.prerelease == $want_pre
 ' >/dev/null <<<"$pub_json" ||
-	post_fail "published release $tag failed id/draft/immutable/prerelease verification (immutable must be true)"
+	post_fail "published release $tag failed id/tag/target_commitish/draft/immutable/prerelease verification"
 
 # Check releases/latest matches declared latest intent.
 latest_json=""

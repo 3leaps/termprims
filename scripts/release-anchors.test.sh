@@ -23,6 +23,23 @@ expect_fail_with 'decernor >= 0.1.8 required' \
 	env TERMPRIMS_DECERNOR_BIN="$fixture_dir/old-decernor" \
 	bash -c 'source "$1/scripts/release-decernor.sh" && resolve_release_decernor' _ "$root"
 
+# In-repo checker executable is refused BEFORE execution (sentinel must not be created).
+repo_probe="$fixture_dir/repo-decernor-check"
+fixture_repo "$repo_probe" "0.1.2"
+cat >"$repo_probe/fake-decernor" <<EOF
+#!/bin/sh
+touch "$fixture_dir/in-repo-executed"
+echo "decernor 0.1.9"
+EOF
+chmod +x "$repo_probe/fake-decernor"
+expect_fail_with 'must live outside the repository' \
+	env TERMPRIMS_DECERNOR_BIN="$repo_probe/fake-decernor" \
+	bash -c 'source "$1/scripts/release-decernor.sh" && resolve_release_decernor' _ "$repo_probe"
+[[ ! -e "$fixture_dir/in-repo-executed" ]] || {
+	echo 'error: in-repo checker was executed before rejection' >&2
+	exit 1
+}
+
 # 2. Pin export/validation + anchor derivation + install refusal on overwrite.
 repo="$fixture_dir/repo"
 fixture_repo "$repo" "0.1.2"

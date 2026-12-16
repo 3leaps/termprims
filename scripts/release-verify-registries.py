@@ -31,6 +31,7 @@ import base64
 import calendar
 import dataclasses
 import hashlib
+import ipaddress
 import json
 import os
 import pathlib
@@ -50,6 +51,9 @@ SLSA_PREDICATE_V1 = "https://slsa.dev/provenance/v1"
 INTOTO_STATEMENT_V1 = "https://in-toto.io/Statement/v1"
 DSSE_PAYLOAD_TYPE = "application/vnd.in-toto+json"
 RETRYABLE_HTTP_CODES = frozenset({404, 429, 500, 502, 503, 504})
+MAX_JSON_BYTES = 4 * 1024 * 1024
+MAX_REDIRECTS = 5
+READ_CHUNK_BYTES = 65536
 
 # NIST P-256 (secp256r1 / prime256v1) domain parameters (leaf certs + Rekor v1 log).
 P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
@@ -916,6 +920,115 @@ def read_manifest(path: pathlib.Path, width: int) -> dict[str, str]:
     return entries
 
 
+class RedirectRejectedError(ValueError):
+    """Raised when an HTTP redirect violates the registry destination policy."""
+
+
+def _is_non_public_ip(host: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return (
+        addr.is_loopback
+        or addr.is_private
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
+
+
+def validate_destination_url(url: str, label: str, *, allow_loopback_http: bool = False) -> urllib.parse.SplitResult:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except Exception as err:
+        fail(f"{label} invalid URL {url!r}: {err}")
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or "@" in parsed.netloc
+        or not parsed.hostname
+    ):
+        fail(f"{label} must not contain userinfo or empty host: {url!r}")
+    host_l = parsed.hostname.lower()
+    if parsed.scheme == "https":
+        if host_l in ("localhost",) or _is_non_public_ip(host_l):
+            fail(f"{label} https URL must not target loopback or non-public IP: {url!r}")
+        try:
+            _ = parsed.port
+        except ValueError as err:
+            fail(f"{label} invalid port in {url!r}: {err}")
+        return parsed
+    if parsed.scheme == "http":
+        try:
+            port = parsed.port
+        except ValueError as err:
+            fail(f"{label} invalid port in {url!r}: {err}")
+        if (
+            not allow_loopback_http
+            or is_ci_env()
+            or host_l != "127.0.0.1"
+            or port is None
+            or f"127.0.0.1:{port}" != parsed.netloc
+        ):
+            fail(f"{label} must use https (no HTTP downgrade or non-loopback HTTP): {url!r}")
+        return parsed
+    fail(f"{label} must use https: {url!r}")
+    return parsed
+
+
+class ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_repeats = MAX_REDIRECTS + 1
+    max_redirections = MAX_REDIRECTS + 1
+
+    def __init__(self, label: str, *, allow_loopback_http: bool, max_redirects: int = MAX_REDIRECTS):
+        super().__init__()
+        self._label = label
+        self._allow_loopback_http = allow_loopback_http
+        self._max_redirects = max_redirects
+        self._count = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._count += 1
+        if self._count > self._max_redirects:
+            raise RedirectRejectedError(f"{self._label}: too many redirects (> {self._max_redirects})")
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        try:
+            validate_destination_url(
+                resolved,
+                f"{self._label} redirect",
+                allow_loopback_http=self._allow_loopback_http,
+            )
+        except SystemExit as exc:
+            raise RedirectRejectedError(str(exc)) from None
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _read_bounded(resp, *, max_bytes: int, deadline: float, label: str, url: str) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+    while True:
+        remaining_time = deadline - time.monotonic()
+        if remaining_time <= 0:
+            fail(f"{label} exceeded transfer deadline at {url}")
+        if sock is not None and hasattr(sock, "settimeout"):
+            try:
+                sock.settimeout(remaining_time)
+            except OSError:
+                pass
+        remaining = max_bytes - total + 1
+        chunk = resp.read(min(READ_CHUNK_BYTES, remaining))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            fail(f"{label} response exceeded size limit ({max_bytes} bytes) at {url}")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def fetch_bytes_with_retry(
     url: str,
     label: str,
@@ -923,16 +1036,25 @@ def fetch_bytes_with_retry(
     sleep_sec: float,
     accept: str | None = None,
     timeout: int = 60,
+    max_bytes: int = MAX_JSON_BYTES,
 ) -> bytes:
+    parsed = validate_destination_url(url, label, allow_loopback_http=not is_ci_env())
+    allow_loopback_http = parsed.scheme == "http" and not is_ci_env()
     headers = {"User-Agent": "termprims-release-verify/0.1"}
     if accept is not None:
         headers["Accept"] = accept
     last_err = ""
     for attempt in range(1, attempts + 1):
+        opener = urllib.request.build_opener(
+            ValidatedRedirectHandler(label, allow_loopback_http=allow_loopback_http)
+        )
         req = urllib.request.Request(url, headers=headers)
+        deadline = time.monotonic() + timeout
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read()
+            with opener.open(req, timeout=timeout) as resp:
+                return _read_bounded(resp, max_bytes=max_bytes, deadline=deadline, label=label, url=url)
+        except RedirectRejectedError as err:
+            fail(str(err).removeprefix("error: "))
         except urllib.error.HTTPError as err:
             last_err = f"HTTP {err.code}"
             if err.code in RETRYABLE_HTTP_CODES and attempt < attempts:
@@ -955,8 +1077,9 @@ def fetch_json_with_retry(
     attempts: int,
     sleep_sec: float,
     accept: str = "application/json",
+    max_bytes: int = MAX_JSON_BYTES,
 ) -> dict:
-    raw = fetch_bytes_with_retry(url, label, attempts, sleep_sec, accept=accept, timeout=30)
+    raw = fetch_bytes_with_retry(url, label, attempts, sleep_sec, accept=accept, timeout=30, max_bytes=max_bytes)
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as err:
@@ -975,41 +1098,9 @@ def is_ci_env() -> bool:
 
 
 def validate_registry_base_url(url: str, label: str) -> urllib.parse.SplitResult:
-    try:
-        parsed = urllib.parse.urlsplit(url)
-    except Exception as err:
-        fail(f"{label} invalid URL {url!r}: {err}")
-    if (
-        parsed.username is not None
-        or parsed.password is not None
-        or "@" in parsed.netloc
-        or parsed.query
-        or parsed.fragment
-        or not parsed.hostname
-    ):
-        fail(f"{label} must not contain userinfo, query, or fragment: {url!r}")
-    if parsed.scheme == "https":
-        if parsed.hostname in ("127.0.0.1", "localhost", "::1"):
-            fail(f"{label} https URL must not target loopback: {url!r}")
-        try:
-            _ = parsed.port
-        except ValueError as err:
-            fail(f"{label} invalid port in {url!r}: {err}")
-        return parsed
-    if parsed.scheme == "http":
-        try:
-            port = parsed.port
-        except ValueError as err:
-            fail(f"{label} invalid port in {url!r}: {err}")
-        if (
-            is_ci_env()
-            or parsed.hostname != "127.0.0.1"
-            or port is None
-            or f"127.0.0.1:{port}" != parsed.netloc
-        ):
-            fail(f"{label} must use https (or loopback in synthetic tests)")
-        return parsed
-    fail(f"{label} must use https (or loopback in synthetic tests)")
+    parsed = validate_destination_url(url, label, allow_loopback_http=not is_ci_env())
+    if parsed.query or parsed.fragment:
+        fail(f"{label} must not contain query or fragment: {url!r}")
     return parsed
 
 
@@ -1196,7 +1287,13 @@ def verify_npm(
     tarball_url = dist.get("tarball")
     if not isinstance(tarball_url, str) or not tarball_url.startswith(base + "/"):
         fail(f"unexpected npm tarball url: {tarball_url!r}")
-    served = fetch_bytes_with_retry(tarball_url, f"npm tarball {tgz_name}", attempts, sleep_sec)
+    served = fetch_bytes_with_retry(
+        tarball_url,
+        f"npm tarball {tgz_name}",
+        attempts,
+        sleep_sec,
+        max_bytes=len(raw),
+    )
     if hashlib.sha256(served).hexdigest() != expected_sha256 or served != raw:
         fail(f"npm served bytes differ from staged {tgz_name}")
 
@@ -1251,6 +1348,7 @@ def verify_crates(
         f"crates.io archive termprims-{version}.crate",
         attempts,
         sleep_sec,
+        max_bytes=len(expected_bytes),
     )
     if hashlib.sha256(served).hexdigest() != expected_sha256 or served != expected_bytes:
         fail(f"crates.io served bytes differ from staged {staged_crate.name}")
