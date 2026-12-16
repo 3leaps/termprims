@@ -446,6 +446,8 @@ def http_get_bytes(
                     if resp.isclosed():
                         break
                 tracker.check()
+                if not resp.chunked and resp.length is not None and resp.length > 0:
+                    raise http.client.IncompleteRead(bytes(buf), resp.length)
                 return bytes(buf)
             except (OSError, http.client.HTTPException):
                 if tracker.expired.is_set() or time.monotonic() >= tracker.deadline:

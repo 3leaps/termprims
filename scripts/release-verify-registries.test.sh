@@ -600,6 +600,7 @@ TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
     assert shell_res.returncode == 0 and "crates.io termprims@" in shell_res.stdout and "npm @3leaps/termprims@" in shell_res.stdout, (shell_res.returncode, shell_res.stdout, shell_res.stderr)
 
     # 13. Cancellable deadline bounds headers, chunk framing, trailers, close-delimited EOF, and DNS.
+    import http.client as _http_client
     import socket as _socket
     import time
     sys.path.insert(0, str(script_path.parent))
@@ -713,6 +714,39 @@ TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
             label=f"cl-{proto}",
         )
         assert got == payload, (proto, got, payload)
+
+    # 15. Truncated Content-Length responses raise IncompleteRead for HTTP/1.0 and HTTP/1.1.
+    for proto in ("HTTP/1.0", "HTTP/1.1"):
+        short_srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        short_srv.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        short_srv.bind(("127.0.0.1", 0))
+        short_srv.listen(4)
+        short_port = short_srv.getsockname()[1]
+
+        def _serve_short(s=short_srv, p=proto):
+            try:
+                c, _ = s.accept()
+                try:
+                    c.recv(4096)
+                    c.sendall(f"{p} 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n12345".encode("ascii"))
+                finally:
+                    c.close()
+            finally:
+                s.close()
+
+        threading.Thread(target=_serve_short, daemon=True).start()
+        try:
+            _release_http.http_get_bytes(
+                f"http://127.0.0.1:{short_port}/short",
+                headers={"User-Agent": "termprims-test/0.1"},
+                max_bytes=1024,
+                timeout=2.0,
+                allow_loopback_origin=("http", "127.0.0.1", short_port),
+                label=f"short-{proto}",
+            )
+            raise AssertionError(f"short-{proto}: unexpectedly succeeded")
+        except _http_client.IncompleteRead as err:
+            assert err.partial == b"12345" and err.expected == 5, (proto, err.partial, err.expected)
 
     # Slow DNS lookup is bounded by the overall deadline.
     orig_getaddrinfo = _socket.getaddrinfo

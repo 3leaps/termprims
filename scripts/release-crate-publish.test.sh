@@ -229,6 +229,54 @@ try:
         text=True,
     )
     assert r_cli_big.returncode != 0 and "exceeded size limit" in r_cli_big.stderr, r_cli_big.stderr
+
+    # Truncated Content-Length responses fail as transport error (never exit 1 / partial save)
+    # for both HTTP/1.0 and HTTP/1.1 across release-index-entry.py and release_http.py CLI.
+    for proto in ("HTTP/1.0", "HTTP/1.1"):
+        trunc_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        trunc_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        trunc_srv.bind(("127.0.0.1", 0))
+        trunc_srv.listen(4)
+        trunc_port = trunc_srv.getsockname()[1]
+
+        def _serve_trunc_pair(s=trunc_srv, p=proto):
+            try:
+                for _ in range(2):
+                    c, _ = s.accept()
+                    try:
+                        c.recv(4096)
+                        c.sendall(f"{p} 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n12345".encode("ascii"))
+                    finally:
+                        c.close()
+            finally:
+                s.close()
+
+        threading.Thread(target=_serve_trunc_pair, daemon=True).start()
+        r_idx_trunc = subprocess.run(
+            ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{trunc_port}/", "termprims", "0.1.1"],
+            capture_output=True,
+            text=True,
+        )
+        assert r_idx_trunc.returncode == 2 and "IncompleteRead" in r_idx_trunc.stderr, (proto, r_idx_trunc.returncode, r_idx_trunc.stderr)
+        trunc_out = work_dir / f"trunc-{proto.replace('/', '-')}.bin"
+        r_cli_trunc = subprocess.run(
+            [
+                "python3", "-I", "-B", http_cli,
+                "--url", f"http://127.0.0.1:{trunc_port}/crate.bin",
+                "--output", str(trunc_out),
+                "--max-bytes", "1024",
+                "--timeout", "2",
+                "--attempts", "1",
+                "--sleep", "0",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert r_cli_trunc.returncode == 1 and "IncompleteRead" in r_cli_trunc.stderr and not trunc_out.exists(), (
+            proto,
+            r_cli_trunc.returncode,
+            r_cli_trunc.stderr,
+        )
 finally:
     srv.shutdown()
     srv.server_close()
