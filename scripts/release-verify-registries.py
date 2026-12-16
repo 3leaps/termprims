@@ -32,16 +32,16 @@ import calendar
 import dataclasses
 import hashlib
 import http.client
-import ipaddress
 import json
 import os
 import pathlib
 import re
-import socket
-import ssl
 import sys
 import time
 import urllib.parse
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import release_http  # noqa: E402
 
 EXPECTED_REPO = "3leaps/termprims"
 EXPECTED_REPO_URL = f"https://github.com/{EXPECTED_REPO}"
@@ -53,8 +53,6 @@ INTOTO_STATEMENT_V1 = "https://in-toto.io/Statement/v1"
 DSSE_PAYLOAD_TYPE = "application/vnd.in-toto+json"
 RETRYABLE_HTTP_CODES = frozenset({404, 429, 500, 502, 503, 504})
 MAX_JSON_BYTES = 4 * 1024 * 1024
-MAX_REDIRECTS = 5
-READ_CHUNK_BYTES = 65536
 
 # NIST P-256 (secp256r1 / prime256v1) domain parameters (leaf certs + Rekor v1 log).
 P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
@@ -921,203 +919,16 @@ def read_manifest(path: pathlib.Path, width: int) -> dict[str, str]:
     return entries
 
 
-def _is_non_public_ip(host: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return False
-    return (
-        addr.is_loopback
-        or addr.is_private
-        or addr.is_link_local
-        or addr.is_multicast
-        or addr.is_reserved
-        or addr.is_unspecified
+def validate_destination_url(url: str, label: str, *, allow_loopback_http: bool = False) -> urllib.parse.ParseResult:
+    loopback_origin = (
+        release_http.loopback_origin_if_allowed(url, ci=is_ci_env()) if allow_loopback_http else None
     )
-
-
-def validate_destination_url(url: str, label: str, *, allow_loopback_http: bool = False) -> urllib.parse.SplitResult:
     try:
-        parsed = urllib.parse.urlsplit(url)
-    except Exception as err:
-        fail(f"{label} invalid URL {url!r}: {err}")
-    if (
-        parsed.username is not None
-        or parsed.password is not None
-        or "@" in parsed.netloc
-        or not parsed.hostname
-    ):
-        fail(f"{label} must not contain userinfo or empty host: {url!r}")
-    host_l = parsed.hostname.lower()
-    if parsed.scheme == "https":
-        if host_l in ("localhost",) or _is_non_public_ip(host_l):
-            fail(f"{label} https URL must not target loopback or non-public IP: {url!r}")
-        try:
-            _ = parsed.port
-        except ValueError as err:
-            fail(f"{label} invalid port in {url!r}: {err}")
+        parsed, _ = release_http.validate_url(url, allow_loopback_origin=loopback_origin, label=label)
         return parsed
-    if parsed.scheme == "http":
-        try:
-            port = parsed.port
-        except ValueError as err:
-            fail(f"{label} invalid port in {url!r}: {err}")
-        if (
-            not allow_loopback_http
-            or is_ci_env()
-            or host_l != "127.0.0.1"
-            or port is None
-            or f"127.0.0.1:{port}" != parsed.netloc
-        ):
-            fail(f"{label} must use https (no HTTP downgrade or non-loopback HTTP): {url!r}")
-        return parsed
-    fail(f"{label} must use https: {url!r}")
-    return parsed
-
-
-def _resolve_validated_addrs(host: str, port: int, label: str, *, allow_loopback_http: bool) -> list[tuple[int, str]]:
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError as err:
-        fail(f"{label}: DNS resolution failed for {host!r}: {err}")
-    addrs: list[tuple[int, str]] = []
-    seen: set[tuple[int, str]] = set()
-    for family, _, _, _, sockaddr in infos:
-        ip = sockaddr[0]
-        if allow_loopback_http:
-            if ip != "127.0.0.1":
-                fail(f"{label}: loopback target {host!r} resolved to non-loopback IP {ip!r}")
-        elif _is_non_public_ip(ip):
-            fail(f"{label}: host {host!r} resolved to non-public IP {ip!r}")
-        key = (family, ip)
-        if key not in seen:
-            seen.add(key)
-            addrs.append(key)
-    if not addrs:
-        fail(f"{label}: host {host!r} resolved to no addresses")
-    return addrs
-
-
-def _open_pinned_connection(
-    scheme: str,
-    host: str,
-    port: int,
-    deadline: float,
-    label: str,
-    *,
-    allow_loopback_http: bool,
-) -> http.client.HTTPConnection:
-    addrs = _resolve_validated_addrs(host, port, label, allow_loopback_http=allow_loopback_http)
-    last_exc: OSError | None = None
-    sock: socket.socket | None = None
-    for family, ip in addrs:
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            raise TimeoutError(f"{label} exceeded transfer deadline before connect")
-        s = socket.socket(family, socket.SOCK_STREAM)
-        s.settimeout(rem)
-        try:
-            s.connect((ip, port))
-            sock = s
-            break
-        except OSError as exc:
-            s.close()
-            last_exc = exc
-    if sock is None:
-        raise last_exc or OSError(f"could not connect to {host}:{port}")
-
-    if scheme == "https":
-        rem = deadline - time.monotonic()
-        if rem <= 0:
-            sock.close()
-            raise TimeoutError(f"{label} exceeded transfer deadline before TLS handshake")
-        sock.settimeout(rem)
-        ctx = ssl.create_default_context()
-        try:
-            tls_sock = ctx.wrap_socket(sock, server_hostname=host)
-        except Exception:
-            sock.close()
-            raise
-        conn: http.client.HTTPConnection = http.client.HTTPSConnection(host, port, timeout=rem, context=ctx)
-        conn.sock = tls_sock
-        return conn
-
-    conn = http.client.HTTPConnection(host, port, timeout=max(0.1, deadline - time.monotonic()))
-    conn.sock = sock
-    return conn
-
-
-def _http_get_once(
-    url: str,
-    label: str,
-    headers: dict[str, str],
-    *,
-    allow_loopback_http: bool,
-    timeout: float,
-    max_bytes: int,
-) -> tuple[int, bytes]:
-    deadline = time.monotonic() + timeout
-    current_url = url
-    for hops in range(MAX_REDIRECTS + 1):
-        parsed = validate_destination_url(
-            current_url,
-            f"{label} redirect" if hops > 0 else label,
-            allow_loopback_http=allow_loopback_http,
-        )
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        target = parsed.path or "/"
-        if parsed.query:
-            target = f"{target}?{parsed.query}"
-        conn = _open_pinned_connection(
-            parsed.scheme,
-            parsed.hostname or "",
-            port,
-            deadline,
-            label,
-            allow_loopback_http=allow_loopback_http,
-        )
-        try:
-            rem = deadline - time.monotonic()
-            if rem <= 0:
-                raise TimeoutError(f"{label} exceeded transfer deadline")
-            if conn.sock is not None:
-                conn.sock.settimeout(rem)
-            req_headers = dict(headers)
-            req_headers["Connection"] = "close"
-            conn.request("GET", target, headers=req_headers)
-            resp = conn.getresponse()
-            if resp.status in (301, 302, 303, 307, 308):
-                loc = resp.getheader("Location")
-                if not loc:
-                    fail(f"{label} redirect {resp.status} missing Location header")
-                if hops >= MAX_REDIRECTS:
-                    fail(f"{label}: too many redirects (> {MAX_REDIRECTS})")
-                current_url = urllib.parse.urljoin(current_url, loc)
-                # Close immediately without reading/draining any redirect body.
-                continue
-            if resp.status != 200:
-                return resp.status, b""
-            chunks: list[bytes] = []
-            total = 0
-            while True:
-                rem = deadline - time.monotonic()
-                if rem <= 0:
-                    fail(f"{label} exceeded transfer deadline at {current_url}")
-                if conn.sock is not None:
-                    conn.sock.settimeout(rem)
-                to_read = min(READ_CHUNK_BYTES, max_bytes - total + 1)
-                chunk = resp.read1(to_read)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    fail(f"{label} response exceeded size limit ({max_bytes} bytes) at {current_url}")
-                chunks.append(chunk)
-            return 200, b"".join(chunks)
-        finally:
-            conn.close()
-    fail(f"{label}: too many redirects (> {MAX_REDIRECTS})")
-    return 0, b""
+    except ValueError as err:
+        fail(str(err))
+        raise AssertionError("unreachable")
 
 
 def fetch_bytes_with_retry(
@@ -1129,8 +940,11 @@ def fetch_bytes_with_retry(
     timeout: float = 60.0,
     max_bytes: int = MAX_JSON_BYTES,
 ) -> bytes:
-    parsed = validate_destination_url(url, label, allow_loopback_http=not is_ci_env())
-    allow_loopback_http = parsed.scheme == "http" and not is_ci_env()
+    loopback_origin = release_http.loopback_origin_if_allowed(url, ci=is_ci_env())
+    try:
+        release_http.validate_url(url, allow_loopback_origin=loopback_origin, label=label)
+    except ValueError as err:
+        fail(str(err))
     req_timeout = float(os.environ.get("TERMPRIMS_REGISTRY_REQUEST_TIMEOUT", str(timeout)))
     if req_timeout <= 0:
         fail("TERMPRIMS_REGISTRY_REQUEST_TIMEOUT must be positive")
@@ -1140,21 +954,22 @@ def fetch_bytes_with_retry(
     last_err = ""
     for attempt in range(1, attempts + 1):
         try:
-            status, data = _http_get_once(
+            return release_http.http_get_bytes(
                 url,
-                label,
-                headers,
-                allow_loopback_http=allow_loopback_http,
-                timeout=req_timeout,
+                headers=headers,
                 max_bytes=max_bytes,
+                timeout=req_timeout,
+                allow_loopback_origin=loopback_origin,
+                label=label,
             )
-            if status == 200:
-                return data
-            last_err = f"HTTP {status}"
-            if status in RETRYABLE_HTTP_CODES and attempt < attempts:
+        except release_http.HttpStatusError as err:
+            last_err = f"HTTP {err.code}"
+            if err.code in RETRYABLE_HTTP_CODES and attempt < attempts:
                 time.sleep(sleep_sec)
                 continue
             fail(f"{label} unavailable ({last_err}) at {url}")
+        except ValueError as err:
+            fail(str(err))
         except (TimeoutError, OSError, http.client.HTTPException) as err:
             last_err = str(err)
             if attempt < attempts:
@@ -1191,7 +1006,7 @@ def is_ci_env() -> bool:
     return False
 
 
-def validate_registry_base_url(url: str, label: str) -> urllib.parse.SplitResult:
+def validate_registry_base_url(url: str, label: str) -> urllib.parse.ParseResult:
     parsed = validate_destination_url(url, label, allow_loopback_http=not is_ci_env())
     if parsed.query or parsed.fragment:
         fail(f"{label} must not contain query or fragment: {url!r}")

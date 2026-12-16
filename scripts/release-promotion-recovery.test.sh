@@ -248,4 +248,43 @@ reset_state
 expect_fail_with 'PUBLISHED_VERIFICATION_FAILED' \
 	run_pub MOCK_LATEST_MODE=500 TERMPRIMS_RELEASE_LATEST=false TERMPRIMS_RELEASE_PRERELEASE=false
 
+# 11. Ceremony-record isolation rejects linked worktree, git metadata dir, case aliases, and git discovery errors.
+wt_dir="$fixture_dir/linked-wt"
+git -C "$repo" worktree add -q -b wt-branch "$wt_dir" HEAD
+cp "$anchor" "$wt_dir/anchor.txt"
+cp "$root/scripts/release-record-anchor.sh" "$repo/scripts/"
+expect_fail_with 'outside the repository and its worktrees' \
+	env TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_RELEASE_ANCHOR_FILE="$wt_dir/new-anchor.txt" \
+	TERMPRIMS_EXPECTED_TAG_OBJECT="$tag_obj" TERMPRIMS_EXPECTED_COMMIT="$commit" \
+	"$repo/scripts/release-record-anchor.sh"
+expect_fail_with 'outside the repository and its worktrees' \
+	run_pub TERMPRIMS_RELEASE_ANCHOR_FILE="$wt_dir/anchor.txt" \
+	TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+expect_fail_with 'outside the repository and its worktrees' \
+	run_pub TERMPRIMS_RELEASE_VERIFICATION_RECORD="$wt_dir/verify.json" \
+	TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+git_dir="$(git -C "$repo" rev-parse --path-format=absolute --git-dir)"
+cp "$anchor" "$git_dir/anchor.txt"
+expect_fail_with 'outside the repository and its worktrees' \
+	run_pub TERMPRIMS_RELEASE_ANCHOR_FILE="$git_dir/anchor.txt" \
+	TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+expect_fail_with 'outside the repository and its worktrees' \
+	run_pub TERMPRIMS_RELEASE_VERIFICATION_RECORD="$git_dir/verify.json" \
+	TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+# Case-insensitive filesystem alias check (when repo path upper-case resolves to same inode).
+upper_repo="$(python3 -I -c 'import os, sys; p = sys.argv[1]; u = p.upper(); print(u if os.path.exists(u) and os.path.samefile(p, u) else "")' "$repo")"
+if [[ -n "$upper_repo" ]]; then
+	expect_fail_with 'outside the repository and its worktrees' \
+		run_pub TERMPRIMS_RELEASE_VERIFICATION_RECORD="$upper_repo/verify.json" \
+		TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+fi
+# Fail-closed when git discovery fails.
+no_git_bin="$fixture_dir/no-git-bin"
+mkdir -p "$no_git_bin"
+ln -s "$(command -v python3)" "$no_git_bin/python3"
+expect_fail_with 'failed to enumerate repository worktrees' \
+	bash -c 'source "$1/scripts/release-common.sh"; PATH="$2" release_assert_outside_repo "test record" "$3" "$1"' \
+	_ "$repo" "$no_git_bin" "$fixture_dir/outside.txt"
+git -C "$repo" worktree remove -f "$wt_dir" >/dev/null 2>&1 || true
+
 echo '[ok] release-promotion-recovery'

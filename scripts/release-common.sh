@@ -201,20 +201,90 @@ require_published_anchor() {
 		"$(release_repo_root)/scripts/release-verify-published-tag.sh"
 }
 
+# Reject any path located inside the repository, any linked worktree, or git
+# metadata directory using filesystem identity (os.path.samefile) and
+# case-folded ancestry. Fails closed if repository worktree/git-dir discovery
+# fails.
+release_assert_outside_repo() {
+	local label="$1" candidate="$2" repo_root="${3:-$(release_repo_root)}"
+	python3 -I - "$label" "$candidate" "$repo_root" <<'PYTHON'
+import os
+import pathlib
+import subprocess
+import sys
+
+label, candidate_raw, repo_raw = sys.argv[1], sys.argv[2], sys.argv[3]
+raw_path = pathlib.Path(candidate_raw)
+if not raw_path.is_absolute() or ".." in raw_path.parts or os.path.islink(candidate_raw):
+    raise SystemExit(f"error: {label} must be an absolute non-symlink path")
+
+candidate = pathlib.Path(os.path.realpath(candidate_raw))
+repo_root = pathlib.Path(os.path.realpath(repo_raw))
+
+
+def same_or_within(path: pathlib.Path, target: pathlib.Path) -> bool:
+    p_low = str(path).lower().rstrip("/")
+    t_low = str(target).lower().rstrip("/")
+    if p_low == t_low or p_low.startswith(t_low + "/"):
+        return True
+    for cur in (path, *path.parents):
+        try:
+            if target.exists() and cur.exists() and os.path.samefile(cur, target):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+forbidden = {repo_root}
+try:
+    res = subprocess.run(
+        ["git", "-C", str(repo_root), "worktree", "list", "--porcelain", "-z"],
+        capture_output=True,
+        check=True,
+    )
+except (OSError, subprocess.CalledProcessError) as exc:
+    raise SystemExit(f"error: {label}: failed to enumerate repository worktrees: {exc}") from None
+
+found_wt = False
+for rec in res.stdout.split(b"\0"):
+    if rec.startswith(b"worktree "):
+        wt = rec[len(b"worktree ") :]
+        if not wt:
+            raise SystemExit(f"error: {label}: empty worktree entry from git worktree list")
+        found_wt = True
+        forbidden.add(pathlib.Path(os.path.realpath(os.fsdecode(wt))))
+if not found_wt:
+    raise SystemExit(f"error: {label}: no repository worktrees reported by git worktree list")
+
+for flag in ("--git-dir", "--git-common-dir"):
+    try:
+        gd = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--path-format=absolute", flag],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"error: {label}: failed to resolve repository {flag}: {exc}") from None
+    raw_dir = gd.stdout.decode("utf-8").strip()
+    if not raw_dir:
+        raise SystemExit(f"error: {label}: empty repository {flag}")
+    forbidden.add(pathlib.Path(os.path.realpath(raw_dir)))
+
+for root in forbidden:
+    if same_or_within(candidate, root) or same_or_within(raw_path, root):
+        raise SystemExit(f"error: {label} must live outside the repository and its worktrees")
+PYTHON
+}
+
 # The original approved ceremony identity is required across separate calls.
 load_ceremony_anchor() {
-	local anchor="${TERMPRIMS_RELEASE_ANCHOR_FILE:-}" identity canonical repo_path
+	local anchor="${TERMPRIMS_RELEASE_ANCHOR_FILE:-}" identity
 	[[ "$anchor" == /* && -f "$anchor" && -s "$anchor" && ! -L "$anchor" ]] || {
 		echo 'error: approved external ceremony anchor required' >&2
 		return 1
 	}
-	canonical="$(cd "$(dirname "$anchor")" && pwd -P)/$(basename "$anchor")"
-	repo_path="$(release_repo_root)"
-	case "$canonical" in "$repo_path" | "$repo_path"/*)
-		echo 'error: ceremony anchor must be outside trusted checkout' >&2
-		return 1
-		;;
-	esac
+	release_assert_outside_repo 'ceremony anchor' "$anchor" "$(release_repo_root)" || return 1
 	identity="$(
 		python3 -I - "$anchor" "$(release_tag)" <<'PYTHON'
 from pathlib import Path

@@ -460,9 +460,15 @@ try:
     )
     assert res.returncode != 0 and "not accepted under GitHub Actions or CI" in res.stderr, res.stderr
 
-    # 8. Redirect to disallowed non-HTTPS or private-IP destination is rejected.
+    # 8. Redirect to disallowed non-HTTPS, CGNAT, multicast, IPv4-mapped, or private-IP destination is rejected.
     state["att_doc"] = build_attestation_doc()
-    for bad_redir in ("http://example.com/evil.tgz", "https://169.254.169.254/latest/meta-data"):
+    for bad_redir in (
+        "http://example.com/evil.tgz",
+        "https://169.254.169.254/latest/meta-data",
+        "https://100.64.0.1/evil.tgz",
+        "https://224.0.0.1/evil.tgz",
+        "https://[::ffff:100.64.0.1]/evil.tgz",
+    ):
         state["tgz_redirect"] = bad_redir
         res = subprocess.run(
             ["python3", "-I", "-B", str(script_path), "--expect-provenance", "--expected-commit", commit, str(stage), version, "npm"],
@@ -532,6 +538,7 @@ tag="v$ver"
 fixture_repo "$repo" "$ver"
 cp "{script_path.parent}/release-verify-registries.sh" "$repo/scripts/"
 cp "{script_path.parent}/release-verify-registries.py" "$repo/scripts/"
+cp "{script_path.parent}/release_http.py" "$repo/scripts/"
 cp "{script_path.parent}/release-crate-record.py" "$repo/scripts/"
 read -r primary subkey < <(fixture_keys "$fixture_dir/gpg")
 gpg --homedir "$fixture_dir/gpg" --batch --armor --export-options export-minimal --export "${{subkey}}!" \
@@ -591,6 +598,111 @@ TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
   "$repo/scripts/release-verify-registries.sh" --bootstrap-no-provenance --crate-dir "$fixture_dir/crates" "$pub" all
 '''], capture_output=True, text=True)
     assert shell_res.returncode == 0 and "crates.io termprims@" in shell_res.stdout and "npm @3leaps/termprims@" in shell_res.stdout, (shell_res.returncode, shell_res.stdout, shell_res.stderr)
+
+    # 13. Cancellable deadline bounds headers, chunk framing, trailers, close-delimited EOF, and DNS.
+    import socket as _socket
+    import time
+    sys.path.insert(0, str(script_path.parent))
+    import release_http as _release_http
+
+    def _run_raw_deadline_case(name, send_fn):
+        sock_srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        sock_srv.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sock_srv.bind(("127.0.0.1", 0))
+        sock_srv.listen(4)
+        port = sock_srv.getsockname()[1]
+
+        def _serve():
+            try:
+                conn_s, _ = sock_srv.accept()
+                try:
+                    send_fn(conn_s)
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        conn_s.close()
+                    except OSError:
+                        pass
+            finally:
+                sock_srv.close()
+
+        th = threading.Thread(target=_serve, daemon=True)
+        th.start()
+        t0 = time.monotonic()
+        try:
+            _release_http.http_get_bytes(
+                f"http://127.0.0.1:{port}/test",
+                headers={"User-Agent": "termprims-test/0.1"},
+                max_bytes=4096,
+                timeout=0.15,
+                allow_loopback_origin=("http", "127.0.0.1", port),
+                label=name,
+            )
+            raise AssertionError(f"{name}: unexpectedly succeeded")
+        except TimeoutError:
+            elapsed = time.monotonic() - t0
+            assert elapsed < 0.6, (name, elapsed)
+
+    def _trickle_headers(c):
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 404 Not Found\r\n")
+        for i in range(40):
+            c.sendall(f"X-H{i}: v\r\n".encode())
+            time.sleep(0.03)
+        c.sendall(b"\r\n")
+
+    def _trickle_chunk_framing(c):
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        for b in b"0000000000000000000001\r\na\r\n0\r\n\r\n":
+            c.sendall(bytes([b]))
+            time.sleep(0.025)
+
+    def _trickle_trailers(c):
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n")
+        for i in range(30):
+            c.sendall(f"X-T{i}: v\r\n".encode())
+            time.sleep(0.03)
+        c.sendall(b"\r\n")
+
+    def _close_delimited_late(c):
+        c.recv(4096)
+        c.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+        for _ in range(10):
+            c.sendall(b"a")
+            time.sleep(0.03)
+        c.close()
+
+    _run_raw_deadline_case("trickle-headers", _trickle_headers)
+    _run_raw_deadline_case("trickle-chunks", _trickle_chunk_framing)
+    _run_raw_deadline_case("trickle-trailers", _trickle_trailers)
+    _run_raw_deadline_case("close-delimited", _close_delimited_late)
+
+    # Slow DNS lookup is bounded by the overall deadline.
+    orig_getaddrinfo = _socket.getaddrinfo
+
+    def _slow_dns(*_args, **_kwargs):
+        time.sleep(1.0)
+        return []
+
+    _socket.getaddrinfo = _slow_dns
+    try:
+        t0 = time.monotonic()
+        try:
+            _release_http.resolve_and_pin_host(
+                "slow.example.invalid",
+                443,
+                allow_loopback=False,
+                deadline=time.monotonic() + 0.15,
+                label="slow-dns",
+            )
+            raise AssertionError("slow DNS unexpectedly succeeded")
+        except TimeoutError:
+            assert time.monotonic() - t0 < 0.6
+    finally:
+        _socket.getaddrinfo = orig_getaddrinfo
 finally:
     srv.shutdown()
     srv.server_close()

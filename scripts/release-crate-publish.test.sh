@@ -109,6 +109,55 @@ try:
         text=True,
     )
     assert r_big.returncode == 2 and "exceeded size limit" in r_big.stderr, (r_big.returncode, r_big.stderr)
+    # CGNAT non-global destination rejected.
+    r_cgnat = subprocess.run(
+        ["python3", "-I", "-B", script, "sparse+https://100.64.0.1/", "termprims", "0.1.1"],
+        capture_output=True,
+        text=True,
+    )
+    assert r_cgnat.returncode == 2 and "non-global" in r_cgnat.stderr, (r_cgnat.returncode, r_cgnat.stderr)
+    # Trickling headers bounded by overall deadline in release-index-entry.py.
+    import socket, time
+    trickle_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    trickle_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    trickle_srv.bind(("127.0.0.1", 0))
+    trickle_srv.listen(4)
+    tport = trickle_srv.getsockname()[1]
+
+    def _serve_trickle():
+        try:
+            c, _ = trickle_srv.accept()
+            try:
+                c.recv(4096)
+                c.sendall(b"HTTP/1.1 404 Not Found\r\n")
+                for i in range(40):
+                    c.sendall(f"X-H{i}: v\r\n".encode())
+                    time.sleep(0.03)
+                c.sendall(b"\r\n")
+            except OSError:
+                pass
+            finally:
+                try:
+                    c.close()
+                except OSError:
+                    pass
+        finally:
+            trickle_srv.close()
+
+    threading.Thread(target=_serve_trickle, daemon=True).start()
+    t0 = time.monotonic()
+    r_slow = subprocess.run(
+        ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{tport}/", "termprims", "0.1.1"],
+        env=dict(os.environ, TERMPRIMS_INDEX_TIMEOUT="0.15"),
+        capture_output=True,
+        text=True,
+    )
+    elapsed = time.monotonic() - t0
+    assert r_slow.returncode == 2 and "deadline" in r_slow.stderr.lower() and elapsed < 0.8, (
+        r_slow.returncode,
+        elapsed,
+        r_slow.stderr,
+    )
 finally:
     srv.shutdown()
     srv.server_close()

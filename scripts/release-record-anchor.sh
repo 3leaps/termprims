@@ -4,17 +4,14 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$root"
+# shellcheck source=scripts/release-common.sh
+source "$root/scripts/release-common.sh"
 file="${TERMPRIMS_RELEASE_ANCHOR_FILE:?approved external anchor destination required}"
 [[ "$file" == /* && ! -e "$file" && ! -L "$file" ]] || {
 	echo 'error: absent absolute ceremony anchor destination required' >&2
 	exit 1
 }
-destination="$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")"
-case "$destination" in "$root" | "$root"/*)
-	echo 'error: ceremony anchor must be outside trusted checkout' >&2
-	exit 1
-	;;
-esac
+release_assert_outside_repo 'ceremony anchor' "$file" "$root"
 [[ "${TERMPRIMS_EXPECTED_TAG_OBJECT:-}" =~ ^[0-9a-f]{40}$ && "${TERMPRIMS_EXPECTED_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || {
 	echo 'error: original approved tag object and commit required' >&2
 	exit 1

@@ -56,6 +56,7 @@ tag_object="$TERMPRIMS_EXPECTED_TAG_OBJECT"
 commit="$TERMPRIMS_EXPECTED_COMMIT"
 
 record_path="${TERMPRIMS_RELEASE_VERIFICATION_RECORD:-${TERMPRIMS_RELEASE_ANCHOR_FILE}.verify.json}"
+release_assert_outside_repo 'REFUSED (STAGED_UNPUBLISHED): verification record' "$record_path" "$root"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/termprims-publish.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
