@@ -4,6 +4,26 @@
 
 All notable changes to `termprims` are documented in this file.
 
+## [0.1.1] - 2026-12-15
+
+Release tooling and packaging hardening patch release (no runtime API changes).
+
+### Added
+
+- **Release workflows and verification (`.github/workflows/`):**
+  - Read-only `release.yml` artifact workflow (tag verification, npm tarball, source archive, credential-free crate verification, CycloneDX SBOM).
+  - Read-only `crates-verify.yml` manual crate package verification workflow.
+  - Environment-gated `registry-publish.yml` workflow for npm OIDC Trusted Publishing (`publish-npm` environment with required reviewer and `v*` tag policy).
+- **Release ceremony and verification scripts (`scripts/`, `config/release/`):**
+  - Reviewed workflow digest lockfile (`config/release/release-workflow.sha256`) and `release-workflow-pin.py` check.
+  - Inert release source check (`release-source-check.py`), signed tag ceremony scripts (`release-tag.sh`, `verify-pinned-tag.sh`, `release-validate-pin.sh`, `release-restore-tag-ref.sh`), crate credential provider (`release-cargo-provider.py`), published release staging (`release-stage-published.sh`), and registry byte/provenance verification (`release-verify-registries.py`).
+  - Bare-name npm redirector packager (`pack-npm-redirector.sh`), local public-surface scan script (`surface-scan.sh`), and release tooling unit test suite (`release-tooling.test.sh`).
+
+### Changed
+
+- **Crate packaging (`crates/termprims/`):**
+  - Added self-contained `crates/termprims/README.md` with a byte-equality sync check against root `README.md` so `crates/termprims/Cargo.toml` does not reference parent directories.
+
 ## [0.1.0] - 2026-12-14
 
 Initial public release of `termprims` for Rust and browser-safe TypeScript ESM:
