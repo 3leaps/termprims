@@ -680,6 +680,40 @@ TERMPRIMS_RELEASE_TAG="$tag" TERMPRIMS_DECERNOR_BIN="$decernor" \
     _run_raw_deadline_case("trickle-trailers", _trickle_trailers)
     _run_raw_deadline_case("close-delimited", _close_delimited_late)
 
+    # 14. Valid nonempty Content-Length + Connection: close responses succeed for HTTP/1.0 and HTTP/1.1.
+    for proto in ("HTTP/1.0", "HTTP/1.1"):
+        cl_srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        cl_srv.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        cl_srv.bind(("127.0.0.1", 0))
+        cl_srv.listen(4)
+        cl_port = cl_srv.getsockname()[1]
+        payload = f"ok-{proto}".encode("utf-8")
+
+        def _serve_cl(s=cl_srv, p=proto, body=payload):
+            try:
+                c, _ = s.accept()
+                try:
+                    c.recv(4096)
+                    c.sendall(
+                        f"{p} 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode("ascii")
+                        + body
+                    )
+                finally:
+                    c.close()
+            finally:
+                s.close()
+
+        threading.Thread(target=_serve_cl, daemon=True).start()
+        got = _release_http.http_get_bytes(
+            f"http://127.0.0.1:{cl_port}/ok",
+            headers={"User-Agent": "termprims-test/0.1"},
+            max_bytes=len(payload),
+            timeout=2.0,
+            allow_loopback_origin=("http", "127.0.0.1", cl_port),
+            label=f"cl-{proto}",
+        )
+        assert got == payload, (proto, got, payload)
+
     # Slow DNS lookup is bounded by the overall deadline.
     orig_getaddrinfo = _socket.getaddrinfo
 

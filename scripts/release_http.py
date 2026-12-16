@@ -20,16 +20,29 @@ Enforces:
 
 from __future__ import annotations
 
+import argparse
 import http.client
 import ipaddress
+import os
+import pathlib
 import socket
 import ssl
+import sys
 import threading
 import time
 import urllib.parse
 
 MAX_REDIRECTS = 5
 READ_CHUNK_BYTES = 65536
+RETRYABLE_HTTP_CODES = frozenset({404, 429, 500, 502, 503, 504})
+
+
+def is_ci_env() -> bool:
+    for key in ("GITHUB_ACTIONS", "CI"):
+        val = os.environ.get(key, "").strip().lower()
+        if val not in ("", "0", "false"):
+            return True
+    return False
 
 
 class HttpStatusError(RuntimeError):
@@ -415,9 +428,9 @@ def http_get_bytes(
                         )
 
                 buf = bytearray()
-                while True:
+                while not resp.isclosed():
                     rem = tracker.remaining()
-                    if sock_ref is not None:
+                    if sock_ref is not None and sock_ref.fileno() != -1:
                         sock_ref.settimeout(rem)
                     to_read = min(READ_CHUNK_BYTES, max_bytes + 1 - len(buf))
                     chunk = resp.read1(to_read)
@@ -430,6 +443,8 @@ def http_get_bytes(
                         raise ValueError(
                             f"{label}: response exceeded size limit {max_bytes} bytes"
                         )
+                    if resp.isclosed():
+                        break
                 tracker.check()
                 return bytes(buf)
             except (OSError, http.client.HTTPException):
@@ -449,3 +464,82 @@ def http_get_bytes(
         raise ValueError(f"{label}: too many redirects (limit {MAX_REDIRECTS})")
     finally:
         tracker.close()
+
+
+def _cli_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Hardened bounded HTTP/HTTPS file downloader")
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--max-bytes", type=int, required=True)
+    parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--attempts", type=int, default=4)
+    parser.add_argument("--sleep", type=float, default=5.0)
+    parser.add_argument("--label", default="download")
+    args = parser.parse_args(argv)
+
+    if args.attempts < 1:
+        print(f"error: {args.label}: --attempts must be >= 1", file=sys.stderr)
+        return 2
+    if args.sleep < 0:
+        print(f"error: {args.label}: --sleep must be >= 0", file=sys.stderr)
+        return 2
+    out_path = pathlib.Path(args.output)
+    if out_path.is_symlink() or out_path.exists():
+        print(f"error: {args.label}: output path already exists or is a symlink: {out_path}", file=sys.stderr)
+        return 2
+
+    loopback_origin = loopback_origin_if_allowed(args.url, ci=is_ci_env())
+    headers = {"User-Agent": "termprims-release-verify/0.1"}
+    last_err = ""
+    data: bytes | None = None
+    for attempt in range(1, args.attempts + 1):
+        try:
+            data = http_get_bytes(
+                args.url,
+                headers=headers,
+                max_bytes=args.max_bytes,
+                timeout=args.timeout,
+                allow_loopback_origin=loopback_origin,
+                label=args.label,
+            )
+            break
+        except HttpStatusError as err:
+            last_err = f"HTTP {err.code}"
+            if err.code in RETRYABLE_HTTP_CODES and attempt < args.attempts:
+                time.sleep(args.sleep)
+                continue
+            print(f"error: {args.label}: {last_err}", file=sys.stderr)
+            return 1
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        except (TimeoutError, OSError, http.client.HTTPException) as err:
+            last_err = str(err)
+            if attempt < args.attempts:
+                time.sleep(args.sleep)
+                continue
+            print(f"error: {args.label}: {last_err}", file=sys.stderr)
+            return 1
+
+    if data is None:
+        print(f"error: {args.label}: {last_err}", file=sys.stderr)
+        return 1
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(out_path), flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+    except BaseException:
+        try:
+            out_path.unlink()
+        except OSError:
+            pass
+        raise
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli_main(sys.argv[1:]))

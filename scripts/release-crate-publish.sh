@@ -53,7 +53,7 @@ done
 [[ -n "$trusted_path" ]] || die 'no absolute PATH entry'
 PATH="$trusted_path"
 export PATH
-for tool in cargo python3 curl git; do
+for tool in cargo python3 git; do
 	command -v "$tool" >/dev/null || die "$tool not found on the trusted PATH"
 done
 python_bin="$(command -v python3)"
@@ -172,8 +172,15 @@ for _ in $(seq 1 "${TERMPRIMS_INDEX_WAIT_TRIES:-60}"); do
 done
 indexed "$crate" || die "$crate@$version did not appear on the index; stop and investigate"
 [[ "$(index_cksum "$crate")" == "$verified" ]] || die "the index checksum for $crate differs from the verified archive"
-curl --fail --silent --show-error --location --retry 3 --output "$scratch/published.crate" \
-	"$download/$crate/$crate-$version.crate" || die "could not download the published $crate archive"
+archive_bytes="$(python3 -I -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).stat().st_size)' "$archive")"
+python3 -I -B "$root/scripts/release_http.py" \
+	--url "$download/$crate/$crate-$version.crate" \
+	--output "$scratch/published.crate" \
+	--max-bytes "$archive_bytes" \
+	--timeout "${TERMPRIMS_CRATE_DOWNLOAD_TIMEOUT:-60}" \
+	--attempts "${TERMPRIMS_CRATE_DOWNLOAD_ATTEMPTS:-4}" \
+	--sleep "${TERMPRIMS_CRATE_DOWNLOAD_SLEEP:-5}" \
+	--label "published $crate archive" || die "could not download the published $crate archive"
 [[ "$(sha256_file "$scratch/published.crate")" == "$verified" ]] ||
 	die "the published $crate archive differs from the verified one"
 echo "[ok] $crate $version published and verified ($verified)"

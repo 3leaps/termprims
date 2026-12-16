@@ -51,7 +51,7 @@ expect_fail_with 'differs from this release' \
 	--crate termprims --version 0.1.2 --registry crates-io
 
 # 3. release-index-entry.py exit codes (0 present, 1 absent, 3 yanked).
-python3 -I - "$root/scripts/release-index-entry.py" <<'PY'
+python3 -I - "$root/scripts/release-index-entry.py" "$fixture_dir" <<'PY'
 import http.server
 import json
 import subprocess
@@ -158,6 +158,77 @@ try:
         elapsed,
         r_slow.stderr,
     )
+
+    # Valid nonempty Content-Length + Connection: close responses succeed for HTTP/1.0 and HTTP/1.1
+    # in both release-index-entry.py and release_http.py CLI downloader.
+    import pathlib
+    work_dir = pathlib.Path(sys.argv[2])
+    http_cli = str(pathlib.Path(script).parent / "release_http.py")
+    for proto in ("HTTP/1.0", "HTTP/1.1"):
+        idx_line = json.dumps({"name": "termprims", "vers": "0.1.1", "cksum": "c" * 64, "yanked": False}).encode("utf-8") + b"\n"
+        cl_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        cl_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        cl_srv.bind(("127.0.0.1", 0))
+        cl_srv.listen(4)
+        cl_port = cl_srv.getsockname()[1]
+
+        def _serve_cl_pair(s=cl_srv, p=proto, body=idx_line):
+            try:
+                for _ in range(2):
+                    c, _ = s.accept()
+                    try:
+                        c.recv(4096)
+                        c.sendall(
+                            f"{p} 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode("ascii")
+                            + body
+                        )
+                    finally:
+                        c.close()
+            finally:
+                s.close()
+
+        threading.Thread(target=_serve_cl_pair, daemon=True).start()
+        r_idx = subprocess.run(
+            ["python3", "-I", "-B", script, f"sparse+http://127.0.0.1:{cl_port}/", "termprims", "0.1.1"],
+            capture_output=True,
+            text=True,
+        )
+        assert r_idx.returncode == 0 and r_idx.stdout.strip() == "c" * 64, (proto, r_idx.returncode, r_idx.stdout, r_idx.stderr)
+        out_file = work_dir / f"dl-{proto.replace('/', '-')}.bin"
+        r_dl = subprocess.run(
+            [
+                "python3", "-I", "-B", http_cli,
+                "--url", f"http://127.0.0.1:{cl_port}/crate.bin",
+                "--output", str(out_file),
+                "--max-bytes", str(len(idx_line)),
+                "--timeout", "2",
+                "--attempts", "1",
+                "--sleep", "0",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert r_dl.returncode == 0 and out_file.read_bytes() == idx_line, (proto, r_dl.returncode, r_dl.stderr)
+
+    # release_http.py CLI rejects HTTP downgrade, CGNAT, and oversize responses.
+    r_cli_http = subprocess.run(
+        ["python3", "-I", "-B", http_cli, "--url", "http://example.com/x.crate", "--output", str(work_dir / "bad1.bin"), "--max-bytes", "1024", "--attempts", "1", "--sleep", "0"],
+        capture_output=True,
+        text=True,
+    )
+    assert r_cli_http.returncode != 0 and "HTTPS" in r_cli_http.stderr, r_cli_http.stderr
+    r_cli_cgnat = subprocess.run(
+        ["python3", "-I", "-B", http_cli, "--url", "https://100.64.0.1/x.crate", "--output", str(work_dir / "bad2.bin"), "--max-bytes", "1024", "--attempts", "1", "--sleep", "0"],
+        capture_output=True,
+        text=True,
+    )
+    assert r_cli_cgnat.returncode != 0 and "non-global" in r_cli_cgnat.stderr, r_cli_cgnat.stderr
+    r_cli_big = subprocess.run(
+        ["python3", "-I", "-B", http_cli, "--url", f"http://127.0.0.1:{srv.server_address[1]}/te/rm/termprims", "--output", str(work_dir / "bad3.bin"), "--max-bytes", "32", "--attempts", "1", "--sleep", "0"],
+        capture_output=True,
+        text=True,
+    )
+    assert r_cli_big.returncode != 0 and "exceeded size limit" in r_cli_big.stderr, r_cli_big.stderr
 finally:
     srv.shutdown()
     srv.server_close()
