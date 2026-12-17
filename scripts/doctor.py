@@ -12,6 +12,7 @@ count as 0). A tool that is missing, has no pattern, prints a first line that
 does not match, or is older than its minimum fails the run.
 """
 
+import os
 import re
 import shlex
 import shutil
@@ -107,7 +108,12 @@ def check(name, spec, pattern):
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", minimum):
         return f"{name}: no valid minimum_version declared"
     argv = shlex.split(command)
-    if shutil.which(argv[0]) is None:
+    if name == "decernor" and os.environ.get("TERMPRIMS_DECERNOR_BIN"):
+        override = os.environ["TERMPRIMS_DECERNOR_BIN"]
+        if not (os.path.isfile(override) and os.access(override, os.X_OK)):
+            return f"{name} is missing (TERMPRIMS_DECERNOR_BIN={override!r} is not executable)"
+        argv[0] = override
+    elif shutil.which(argv[0]) is None:
         return f"{name} is missing"
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)

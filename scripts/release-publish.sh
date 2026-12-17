@@ -43,6 +43,19 @@ if [[ "$latest" == "true" && "$prerelease" == "true" ]]; then
 	exit 1
 fi
 
+# Verify local gh CLI supports immutable-release verification and JSON output
+# before promoting the draft to immutable (requires gh >= 2.81.0).
+if ! verify_help="$(release_gh release verify --help 2>&1)" ||
+	! grep -Fq -- '--format' <<<"$verify_help" ||
+	! grep -Fq 'json' <<<"$verify_help"; then
+	echo "error: REFUSED (STAGED_UNPUBLISHED): gh CLI lacks 'gh release verify --format json' support (upgrade to gh >= 2.81.0)" >&2
+	exit 1
+fi
+if ! release_gh release verify-asset --help >/dev/null 2>&1; then
+	echo "error: REFUSED (STAGED_UNPUBLISHED): gh CLI lacks 'gh release verify-asset' support (upgrade to gh >= 2.81.0)" >&2
+	exit 1
+fi
+
 # 1. Pre-publication local & remote draft verification (PDR-0010 §2).
 "$root/scripts/validate-release-assets.sh" "$directory" signed
 "$root/scripts/verify-checksums.sh" "$directory"

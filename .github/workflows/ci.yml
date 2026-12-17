@@ -135,15 +135,21 @@ jobs:
           "$tool_dir/decernor" version
           echo "TERMPRIMS_DECERNOR_BIN=$tool_dir/decernor" >> "$GITHUB_ENV"
 
-      - name: Install minisign
+      - name: Install minisign and mawk
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign
+          sudo apt-get install -y --no-install-recommends minisign mawk
 
       - name: Validate YAML, JSON, release trust anchors, workflow pins, release source, and tooling tests
         env:
           TERMPRIMS_PRIMS_TOOLS_REQUIRED: "1"
-        run: make yaml-check json-check anchors-check workflow-pin-check release-source-check release-tooling-test
+        run: |
+          mawk_bin="$RUNNER_TEMP/mawk-bin"
+          mkdir -p "$mawk_bin"
+          ln -sf "$(command -v mawk)" "$mawk_bin/awk"
+          export PATH="$mawk_bin:$PATH"
+          awk -W version
+          make yaml-check json-check anchors-check workflow-pin-check release-source-check release-tooling-test
 
       - name: Validate conformance catalog, runner tests, and dual-tree adapters
         run: |

@@ -148,11 +148,25 @@ if [[ "$1" == release && "$2" == edit ]]; then
 	exit 0
 fi
 if [[ "$1" == release && "$2" == verify ]]; then
+	if [[ "${3:-}" == --help ]]; then
+		[[ -z "${MOCK_NO_VERIFY_HELP:-}" ]] || exit 1
+		if [[ -n "${MOCK_NO_VERIFY_JSON:-}" ]]; then
+			printf 'USAGE\n  gh release verify [<tag>]\n'
+		else
+			printf 'USAGE\n  gh release verify [<tag>] [flags]\nFLAGS\n      --format string     Output format: {json}\n'
+		fi
+		exit 0
+	fi
 	[[ -z "${MOCK_VERIFY_FAIL:-}" ]] || exit 1
 	printf '{"verificationResult":{"statement":{"predicate":{"repository":"3leaps/termprims","tag":"%s","databaseId":777}}}}\n' "$MOCK_TAG"
 	exit 0
 fi
 if [[ "$1" == release && "$2" == verify-asset ]]; then
+	if [[ "${3:-}" == --help ]]; then
+		[[ -z "${MOCK_NO_VERIFY_ASSET_HELP:-}" ]] || exit 1
+		printf 'USAGE\n  gh release verify-asset [<tag>] <file-path> [flags]\n'
+		exit 0
+	fi
 	[[ -z "${MOCK_VERIFY_ASSET_FAIL:-}" ]] || exit 1
 	exit 0
 fi
@@ -189,6 +203,22 @@ expect_fail_with 'cannot both be true' run_pub TERMPRIMS_RELEASE_LATEST=true TER
 # 2. Missing explicit latest/prerelease refused.
 reset_state
 expect_fail_with 'TERMPRIMS_RELEASE_LATEST must be explicit' run_pub
+
+# 2b. Missing gh release verify / --format json / verify-asset support refuses BEFORE promoting draft.
+reset_state
+expect_fail_with 'REFUSED \(STAGED_UNPUBLISHED\): gh CLI lacks' \
+	run_pub MOCK_NO_VERIFY_HELP=1 TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+[[ ! -e "$fixture_dir/state/promoted" ]]
+
+reset_state
+expect_fail_with 'REFUSED \(STAGED_UNPUBLISHED\): gh CLI lacks' \
+	run_pub MOCK_NO_VERIFY_JSON=1 TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+[[ ! -e "$fixture_dir/state/promoted" ]]
+
+reset_state
+expect_fail_with 'REFUSED \(STAGED_UNPUBLISHED\): gh CLI lacks' \
+	run_pub MOCK_NO_VERIFY_ASSET_HELP=1 TERMPRIMS_RELEASE_LATEST=true TERMPRIMS_RELEASE_PRERELEASE=false
+[[ ! -e "$fixture_dir/state/promoted" ]]
 
 # 3. Draft notes mismatch refused (STAGED_UNPUBLISHED).
 reset_state

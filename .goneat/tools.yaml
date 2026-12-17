@@ -9,10 +9,10 @@
 scopes:
   release:
     description: Host tools the maintainer release ceremony runs
-    tools: [git, gh, jq, python3, gpg, minisign, cargo, node, npm, uv]
+    tools: [git, gh, jq, python3, gpg, minisign, decernor, cargo, node, npm, uv]
   dev:
-    description: Host tools for local development and make check
-    tools: [git, jq, python3, cargo, node, npm, uv]
+    description: Host tools for local development and make check (including release tooling tests)
+    tools: [git, jq, python3, gpg, minisign, decernor, cargo, node, npm, uv]
   dx:
     description: Optional DX formatters and linters invoked by goneat assess
     tools: [goneat, yamlfmt, yamllint, actionlint, shfmt, checkmake]
@@ -31,7 +31,7 @@ tools:
     minimum_version: 2.38.0
   gh:
     name: gh
-    description: GitHub CLI; release drafts, run downloads, and verification reads
+    description: GitHub CLI; release drafts, run downloads, and attestation verification (>= 2.81.0)
     kind: system
     detect_command: gh --version
     platforms: [darwin, linux, windows]
@@ -40,7 +40,7 @@ tools:
       linux: [brew]
       windows: [scoop, winget]
     version_scheme: semver
-    minimum_version: 2.40.0
+    minimum_version: 2.81.0
   jq:
     name: jq
     description: JSON processor in the release scripts (1.6 rejects keyword variable names)
@@ -89,6 +89,18 @@ tools:
       windows: [scoop]
     version_scheme: semver
     minimum_version: 0.11.0
+  decernor:
+    name: decernor
+    description: Release trust-anchor fingerprint verifier and scanner (via TERMPRIMS_DECERNOR_BIN or PATH)
+    kind: system
+    detect_command: decernor version
+    platforms: [darwin, linux, windows]
+    installer_priority:
+      darwin: [manual]
+      linux: [manual]
+      windows: [manual]
+    version_scheme: semver
+    minimum_version: 0.1.8
   cargo:
     name: cargo
     description: Rust toolchain package manager (MSRV 1.88.0)

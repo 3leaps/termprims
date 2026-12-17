@@ -11,7 +11,7 @@ ln -s "$python" "$scratch/py/python3"
 config="$root/.goneat/tools.yaml"
 patterns="$root/config/doctor-versions.txt"
 
-tools_stubbed='git gh jq gpg minisign cargo node npm uv goneat yamlfmt yamllint actionlint shfmt checkmake'
+tools_stubbed='git gh jq gpg minisign decernor cargo node npm uv goneat yamlfmt yamllint actionlint shfmt checkmake'
 good() {
 	case "$1" in
 	git) echo 'git version 2.54.0 (Apple Git-157)' ;;
@@ -19,6 +19,7 @@ good() {
 	jq) echo 'jq-1.7.1' ;;
 	gpg) echo 'gpg (GnuPG) 2.2.0' ;;
 	minisign) echo 'minisign 0.12' ;;
+	decernor) echo 'decernor 0.1.9' ;;
 	cargo) echo 'cargo 1.88.0 (deadbeef 2025-06-26)' ;;
 	node) echo 'v22.23.4' ;;
 	npm) echo '11.19.0' ;;
@@ -34,10 +35,11 @@ good() {
 old() {
 	case "$1" in
 	git) echo 'git version 2.37.9' ;;
-	gh) echo 'gh version 2.39.0 (2023-11-01)' ;;
+	gh) echo 'gh version 2.80.0 (2025-10-01)' ;;
 	jq) echo 'jq-1.6' ;;
 	gpg) echo 'gpg (GnuPG) 2.1.23' ;;
 	minisign) echo 'minisign 0.10' ;;
+	decernor) echo 'decernor 0.1.7' ;;
 	cargo) echo 'cargo 1.87.0 (deadbeef 2025-05-01)' ;;
 	node) echo 'v18.20.0' ;;
 	npm) echo '9.9.4' ;;
@@ -95,11 +97,25 @@ passes release
 passes dev
 passes dx
 
-for tool in git gh jq gpg minisign cargo node npm uv; do
+for tool in git gh jq gpg minisign decernor cargo node npm uv; do
 	reset_stubs
 	stub "$tool" "$(old "$tool")"
 	refused release "$tool .* is below the recommended minimum"
 done
+
+for tool in gpg minisign decernor; do
+	reset_stubs
+	rm -f "$scratch/stubs/$tool"
+	refused dev "$tool is missing"
+done
+
+# TERMPRIMS_DECERNOR_BIN resolves decernor even when absent from PATH.
+reset_stubs
+mv "$scratch/stubs/decernor" "$scratch/ext-decernor"
+(cd "$root" && env -i PATH="$scratch/stubs:$scratch/py" HOME="$scratch" \
+	TERMPRIMS_DECERNOR_BIN="$scratch/ext-decernor" \
+	python3 -I -B "$root/scripts/doctor.py" "$config" "$patterns" dev) >"$scratch/out" 2>&1
+grep -q '^\[ok\] decernor 0.1.9' "$scratch/out"
 
 for tool in goneat yamlfmt yamllint actionlint shfmt checkmake; do
 	reset_stubs
