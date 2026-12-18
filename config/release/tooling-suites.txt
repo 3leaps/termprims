@@ -1,0 +1,14 @@
+check-registry-config
+doctor
+release-anchors
+release-assets
+release-crate-publish
+release-gh
+release-github-preflight
+release-promotion-recovery
+release-source-check
+release-tag-controls
+release-verify-registries
+release-workflow-pin
+surface-scan
+verify-signatures

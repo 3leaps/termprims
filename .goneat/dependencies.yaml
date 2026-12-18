@@ -1,0 +1,49 @@
+# goneat Dependencies Policy Configuration
+# termprims - portable terminal byte-stream primitives (Profile B leaf)
+#
+# goneat supplies Rust crate cooling metadata and license checks; deny.toml is
+# the Rust license/source gate and scripts/deps-check.sh enforces the leaf and
+# zero-runtime-dependency boundary across every operating tree.
+version: v1
+# License compliance policy (mirrors deny.toml [licenses].allow)
+licenses:
+  forbidden:
+    - GPL-2.0
+    - GPL-3.0
+    - AGPL-3.0
+    - LGPL-2.1
+    - LGPL-3.0
+  allowed:
+    - MIT
+    - MIT-0
+    - Apache-2.0
+    - Apache-2.0 WITH LLVM-exception
+    - BSD-2-Clause
+    - BSD-3-Clause
+    - ISC
+    - Zlib
+    - 0BSD
+    - Unlicense
+    - CC0-1.0
+    - BSL-1.0
+    - Unicode-3.0
+    - Unicode-DFS-2016
+# Supply chain security (cooling policy)
+# Do not set min_downloads_recent: crates.io "recent" is per-version lifetime
+# downloads and footguns a fresh version of a popular crate.
+# termprims is a leaf prim with zero runtime dependencies, so no exceptions.
+cooling:
+  enabled: true
+  min_age_days: 7
+  min_downloads: 100
+  alert_only: false
+  grace_period_days: 3
+# Policy engine configuration
+policy_engine:
+  type: embedded
+# Language-specific settings
+languages:
+  - language: rust
+    paths:
+      - Cargo.toml
+      - crates/termprims/Cargo.toml

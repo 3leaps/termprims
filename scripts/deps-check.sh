@@ -71,13 +71,13 @@ for line in bad:
     print(line)
 sys.exit(1 if bad else 0)
 ' ${manifests[@]+"${manifests[@]}"}; then
-  echo "deps-check: Rust manifest violates leaf or zero-runtime-dependency policy" >&2
-  fail=1
+	echo "deps-check: Rust manifest violates leaf or zero-runtime-dependency policy" >&2
+	fail=1
 fi
 
 if ! metadata="$(cargo metadata --locked --all-features --format-version 1 --manifest-path Cargo.toml 2>/dev/null)"; then
-  echo "deps-check: cargo metadata --locked failed" >&2
-  fail=1
+	echo "deps-check: cargo metadata --locked failed" >&2
+	fail=1
 elif ! printf '%s' "$metadata" | python3 -I -c "${policy}"'
 import json, sys
 bad = []
@@ -91,8 +91,8 @@ for p in json.load(sys.stdin)["packages"]:
             bad.append(f"{name} declares {dep}")
 print("\n".join(sorted(bad)))
 sys.exit(1 if bad else 0)'; then
-  echo "deps-check: forbidden package in Rust resolved graph" >&2
-  fail=1
+	echo "deps-check: forbidden package in Rust resolved graph" >&2
+	fail=1
 fi
 
 # TypeScript package: zero runtime dependencies, no forbidden devDependencies.
@@ -119,8 +119,8 @@ for line in bad:
     print(line)
 sys.exit(1 if bad else 0)
 '; then
-  echo "deps-check: TypeScript package violates zero-dependency or leaf policy" >&2
-  fail=1
+	echo "deps-check: TypeScript package violates zero-dependency or leaf policy" >&2
+	fail=1
 fi
 
 exit "${fail}"

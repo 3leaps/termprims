@@ -1,15 +1,17 @@
+# .fulmen/repo.yaml: repository declaration per 3leaps/crucible
+# repository-classes standard (v0.1.3 / crucible v0.2.23, prims Profile B).
 schema: "contract:taxonomy/v0/repo-declaration.schema.json"
 class: prims
 profile: B
-profile_status: bootstrapping
-leaf: true
+profile_status: bootstrapping  # operating tree: Rust; pure-Go twin planned
+leaf: true  # zero runtime dependencies; scripts/deps-check.sh enforces it
 category: library
 env_prefix: TERMPRIMS_
 umbrella_prefix: null
 surfaces: [library]
 bindings:
-  rust: bootstrapping
-  typescript: bootstrapping
+  rust: shipped
+  typescript: shipped
   go: planned
   python: planned
 target_registries: [crates_io, npm, go_proxy, pypi]

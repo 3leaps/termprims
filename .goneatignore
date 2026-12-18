@@ -1,0 +1,10 @@
+# Paths goneat must not format. Same syntax as .gitignore.
+
+# Byte-exact data: conformance vectors, schemas, normative spec tables, and
+# release trust anchors.
+conformance/**
+docs/spec/decoder-transitions.json
+keys/**
+
+# TypeScript bindings are type-checked and tested via `make ts-check` (tsc + node --test).
+bindings/typescript/**

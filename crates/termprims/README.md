@@ -169,9 +169,11 @@ See the [Detached Sessions and Reconnect Replay Guide](docs/detached-sessions.md
 
 ## Status
 
-Initial `v0.1.0` release: Rust (`crates/termprims`) and browser-safe TypeScript
-ESM (`bindings/typescript`). Pure Go (`CGO_ENABLED=0`) and pure Python
-(`py3-none-any`) implementations are planned on the same conformance contract.
+Shipped `v0.1.x` releases: Rust (`termprims` on crates.io, `crates/termprims`)
+and browser-safe TypeScript ESM (`@3leaps/termprims` on npm,
+`bindings/typescript`). Pure Go (`github.com/3leaps/termprims`, `CGO_ENABLED=0`)
+and pure Python (`termprims` on PyPI, `py3-none-any`) implementations are
+planned on the same conformance contract.
 
 ## License
 

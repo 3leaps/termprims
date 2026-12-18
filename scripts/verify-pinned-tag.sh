@@ -3,15 +3,19 @@
 # Verify the release tag (TERMPRIMS_RELEASE_TAG) against the public pin
 # committed in the tagged commit, in an isolated keyring.
 #
-# Usage: verify-pinned-tag.sh [--published]
+# Usage: verify-pinned-tag.sh [--published] [--staged-prefix PREFIX]
 #   --published  the tagged commit need not be HEAD (post-release checks)
 #
-# Requires TERMPRIMS_RELEASE_TAG, TERMPRIMS_DECERNOR_BIN, and
-# TERMPRIMS_YAMLPRIMS_BIN.
+# Requires TERMPRIMS_RELEASE_TAG and TERMPRIMS_DECERNOR_BIN (resolved via
+# release-decernor.sh if RELEASE_DECERNOR_BIN is not already exported).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$root"
+# shellcheck source=scripts/release-tag-common.sh
+source "$root/scripts/release-tag-common.sh"
+# shellcheck source=scripts/release-decernor.sh
+source "$root/scripts/release-decernor.sh"
 
 die() {
 	echo "error: $*" >&2
@@ -19,28 +23,36 @@ die() {
 }
 
 published=0
+staged_prefix=
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--published) published=1 ;;
-	*) die 'usage: verify-pinned-tag.sh [--published]' ;;
+	--staged-prefix)
+		[[ $# -ge 2 ]] || die 'usage: verify-pinned-tag.sh [--published] [--staged-prefix PREFIX]'
+		staged_prefix="$2"
+		shift
+		;;
+	*) die 'usage: verify-pinned-tag.sh [--published] [--staged-prefix PREFIX]' ;;
 	esac
 	shift
 done
 
-: "${TERMPRIMS_DECERNOR_BIN:?set TERMPRIMS_DECERNOR_BIN before verifying tags}"
-: "${TERMPRIMS_YAMLPRIMS_BIN:?set TERMPRIMS_YAMLPRIMS_BIN before verifying tags}"
-tag="${TERMPRIMS_RELEASE_TAG:-}"
-[[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+resolve_release_decernor || die 'resolve the checker before verifying tags'
+export RELEASE_DECERNOR_BIN
+
+[[ "${TERMPRIMS_RELEASE_TAG:-}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
 	die 'TERMPRIMS_RELEASE_TAG must be a canonical vX.Y.Z tag'
 
-object="$(git rev-parse --verify --quiet "refs/tags/$tag")" || die "$tag is absent"
-[[ "$(git cat-file -t "$object")" == tag ]] || die "$tag must be an annotated tag"
-[[ "$(git cat-file tag "$object" | sed -n 's/^tag //p' | head -1)" == "$tag" ]] ||
-	die "$tag object names a different tag"
-target="$(git rev-parse "${object}^{commit}")"
+[[ "$staged_prefix" == "" || "$staged_prefix" =~ ^refs/termprims-verify/[0-9]+\.[0-9]+/tags/$ ]] ||
+	die 'invalid --staged-prefix'
+ref_prefix="${staged_prefix:-refs/tags/}"
+
+canonical="$(git rev-parse --verify --quiet "$ref_prefix$TERMPRIMS_RELEASE_TAG")" || die "$TERMPRIMS_RELEASE_TAG is absent"
+[[ "$(git cat-file -t "$canonical")" == tag ]] || die "$TERMPRIMS_RELEASE_TAG must be an annotated tag"
+target="$(git rev-parse "${canonical}^{commit}")"
 [[ "$published" == 1 || "$target" == "$(git rev-parse HEAD)" ]] ||
 	die 'the release tag must point at HEAD'
-[[ "$tag" == "v$(git cat-file blob "$target:VERSION" 2>/dev/null | tr -d '\r\n')" ]] ||
+[[ "$TERMPRIMS_RELEASE_TAG" == "v$(git cat-file blob "$target:VERSION" 2>/dev/null | tr -d ' \t\r\n')" ]] ||
 	die 'TERMPRIMS_RELEASE_TAG does not match VERSION in the tagged commit'
 
 python3 -I -B "$root/scripts/release-workflow-pin.py" verify-commit "$target" >/dev/null || exit 1
@@ -77,21 +89,33 @@ GNUPGHOME="$keyring/home" gpg --batch --quiet --import "$keyring/keys.asc" || di
 [[ "$(GNUPGHOME="$keyring/home" gpg --batch --with-colons --list-keys | awk -F: '$1=="pub" {n++} END {print n+0}')" == 1 ]] ||
 	die 'the pin must hold exactly one primary key'
 
-tagger="$(git cat-file tag "$object" | sed -n 's/^tagger \(.*\) [0-9][0-9]* [+-][0-9][0-9][0-9][0-9]$/\1/p' | head -1)"
-[[ "$tagger" == "$(cat "$keyring/tagger-identity.txt")" ]] ||
-	die "$tag tagger differs from the committed identity"
+count=0
+tag_load_set --tagged
+[[ "${#tag_names[@]}" -eq 1 ]] || die 'a release is exactly one signed tag'
+for tag in ${tag_names[@]+"${tag_names[@]}"}; do
+	object="$(git rev-parse --verify --quiet "$ref_prefix$tag")" || die "$tag is absent"
+	[[ "$(git cat-file -t "$object")" == tag ]] || die "$tag must be an annotated tag"
+	[[ "$(git cat-file tag "$object" | sed -n 's/^tag //p' | head -1)" == "$tag" ]] ||
+		die "$tag object names a different tag"
+	[[ "$(git rev-parse "${object}^{commit}")" == "$target" ]] ||
+		die "$tag does not point at the release commit $target"
+	tagger="$(git cat-file tag "$object" | sed -n 's/^tagger \(.*\) [0-9][0-9]* [+-][0-9][0-9][0-9][0-9]$/\1/p' | head -1)"
+	[[ "$tagger" == "$(tr -d '\r\n' <"$keyring/tagger-identity.txt")" ]] ||
+		die "$tag tagger differs from the committed identity"
 
-GNUPGHOME="$keyring/home" git -c gpg.format=openpgp -c gpg.program=gpg -c gpg.openpgp.program=gpg \
-	verify-tag --raw "$object" >"$keyring/status" 2>&1 || {
-	awk '$1=="[GNUPG:]" {print "signature status:", $2}' "$keyring/status" >&2
-	die "$tag signature is invalid under the pin"
-}
+	GNUPGHOME="$keyring/home" git -c gpg.format=openpgp -c gpg.program=gpg -c gpg.openpgp.program=gpg \
+		verify-tag --raw "$object" >"$keyring/status" 2>&1 || {
+			awk '$1=="[GNUPG:]" {print "signature status:", $2}' "$keyring/status" >&2
+			die "$tag signature is invalid under the pin"
+		}
+	awk -v primary="$primary" -v permitted="$permitted" '
+		$1=="[GNUPG:]" && $2=="VALIDSIG" {valid++; subkey=$3; signer_primary=$NF}
+		$1=="[GNUPG:]" && $2=="GOODSIG" {good++}
+		$1=="[GNUPG:]" && $2 ~ /^(EXPKEYSIG|EXPSIG|REVKEYSIG|KEYREVOKED|BADSIG|ERRSIG)$/ {bad++}
+		END {if (bad || good != 1 || valid != 1 || signer_primary != primary || subkey != permitted) exit 1}
+	' "$keyring/status" || die "$tag is not signed by the committed signing subkey, or the key is expired or revoked"
+	count=$((count + 1))
+done
+[[ "$count" -eq 1 && "${#tag_names[@]}" -eq 1 ]] || die 'a release is exactly one signed tag'
 
-awk -v primary="$primary" -v permitted="$permitted" '
-	$1=="[GNUPG:]" && $2=="VALIDSIG" {valid++; subkey=$3; signer_primary=$NF}
-	$1=="[GNUPG:]" && $2=="GOODSIG" {good++}
-	$1=="[GNUPG:]" && $2 ~ /^(EXPKEYSIG|EXPSIG|REVKEYSIG|KEYREVOKED|BADSIG|ERRSIG)$/ {bad++}
-	END {if (bad || good != 1 || valid != 1 || signer_primary != primary || subkey != permitted) exit 1}
-' "$keyring/status" || die "$tag is not signed by the committed signing subkey, or the key is expired or revoked"
-
-echo "[ok] signed tag $tag verified at $target against committed pin"
+echo "[ok] $count signed tag(s) verified at $target against the pin committed in that commit"
