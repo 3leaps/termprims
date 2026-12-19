@@ -4,6 +4,29 @@
 
 All notable changes to `termprims` are documented in this file.
 
+## [0.1.2] - 2026-12-18
+
+Release tooling, developer-experience, and YAML/editor hygiene patch release (no runtime Rust or TypeScript API changes).
+
+### Added
+
+- **Single-crate release ceremony and verification tooling (`scripts/`, `config/release/`, `docs/security/`):**
+  - Explicit external `decernor` checker binding (`release-decernor.sh`), GitHub CLI host/repository guard and preflight verification (`release-gh.sh`, `release-github-preflight.sh`), and signed tag ceremony controls with explicit `TERMPRIMS_RELEASE_TAG` and external `TERMPRIMS_GPG_HOMEDIR`.
+  - Release staging, checksum generation, dual OpenPGP + Minisign signing, draft creation/upload, and immutable-release promotion with external pre-publication verification records and post-publication attestation verification (`release-publish.sh`, requiring `gh >= 2.81.0`).
+  - Isolated single-crate Cargo publication via credential provider (`release-crate-publish.sh`) and shared hardened standard-library HTTP client (`scripts/release_http.py`) enforcing HTTPS, globally routable unicast destinations, DNS pinning with TLS SNI, non-draining redirects, response size caps, `IncompleteRead` checks, and cancellable end-to-end deadlines.
+  - Cryptographic Sigstore provenance and registry byte verification with full retry loops (`release-verify-registries.{sh,py}`) and 14 offline test suites (`config/release/tooling-suites.txt`).
+- **Developer experience and dependency policy (`.goneat/`, `scripts/doctor.{sh,py}`, `Makefile`):**
+  - Added `.goneat/{dependencies,assess,tools,hooks}.yaml`, `.goneatignore`, host tool doctor (`scripts/doctor.{sh,py}`, `config/doctor-versions.txt`), and standard `Makefile` DX and release targets.
+- **Root YAML and editor guardrails (`.yamlfmt`, `.yamllint`, `.editorconfig`, `.github/actionlint.yaml`):**
+  - Standardized 2-space YAML indentation and 2-space inline comment padding, added GitHub Actions runner declarations for `actionlint`, formatted workflow files, and refreshed `config/release/release-workflow.sha256`.
+
+### Changed
+
+- **Dependency and metadata alignment:**
+  - Updated `deny.toml` to evaluate the all-target workspace graph in sync with `.goneat/dependencies.yaml`.
+  - Updated `.fulmen/repo.yaml` bindings metadata and synchronized root and crate `README.md` files.
+  - Added `minisign` and explicit `mawk` verification to the Ubuntu CI conformance job.
+
 ## [0.1.1] - 2026-12-15
 
 Release tooling and packaging hardening patch release (no runtime API changes).
